@@ -402,6 +402,8 @@ export const WORKSPACE_MENU_COMMANDS = [
   'toggle-note-marks',
   'toggle-typewriter',
   'toggle-outline',
+  'quick-outline',
+  'toggle-links',
   'toggle-note-info',
   'show-note-info',
   'command-palette',

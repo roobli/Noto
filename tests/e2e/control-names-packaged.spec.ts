@@ -50,6 +50,7 @@ test('every control the reader can reach has a name', async () => {
   for (const section of await page.locator('nav button[data-testid^="pref-"], [data-testid^="pref-"][type="button"]').all()) { await section.click().catch(() => {}); await page.waitForTimeout(250); all.push(...await unnamed(page, `settings:${(await section.textContent())?.trim()}`)); }
   await page.keyboard.press('Escape');
   await menu(app, 'quick-open'); await page.waitForTimeout(400); all.push(...await unnamed(page, 'quick-open')); await page.keyboard.press('Escape');
+  await menu(app, 'quick-outline'); await page.waitForTimeout(400); all.push(...await unnamed(page, 'quick-outline')); await page.keyboard.press('Escape');
   await menu(app, 'command-palette'); await page.waitForTimeout(400); all.push(...await unnamed(page, 'palette')); await page.keyboard.press('Escape');
   await menu(app, 'shortcuts'); await page.waitForTimeout(400); all.push(...await unnamed(page, 'guide')); await page.keyboard.press('Escape');
   for (const id of ['toggle-outline', 'search-content']) { await menu(app, id); await page.waitForTimeout(400); all.push(...await unnamed(page, id)); }

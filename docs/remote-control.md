@@ -60,8 +60,9 @@ English: `unauthorized`, `browser`, `host`, `no-route`, `bad-body`,
 | `/v1/debug/console` | GET | `?lines=100` | The window's last console lines, text and all, held in memory and gone when the app quits. `lines` is 1 to 300 |
 
 The commands are `save`, `save-as`, `find`, `search-content`, `quick-open`,
-`source-code-mode`, `toggle-sidebar`, `toggle-outline`, `toggle-read-only`,
-`reload-from-disk`, `new-file` and `shortcuts`.
+`source-code-mode`, `toggle-sidebar`, `toggle-outline`, `quick-outline`,
+`toggle-links`, `toggle-note-info`, `toggle-read-only`, `reload-from-disk`,
+`new-file` and `shortcuts`.
 
 `/v1/document` answers with the editor's own copy when a window is there, so
 unsaved changes are included, and `source` says `editor`. The text is what the

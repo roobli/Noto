@@ -127,6 +127,7 @@ describe('the menu and the renderer agree on commands', () => {
       'reopen-closed', 'theme-none',
       // A second chord for a command the menu already names once.
       'quick-open-period', 'quick-open-typora', 'text-larger-plus',
+      'search-content-rail', 'toggle-sidebar-legacy', 'toggle-outline-typora',
     ]);
     const sent = ids.filter((id) => !mainOnly.has(id));
     for (const id of sent) {
@@ -180,7 +181,7 @@ describe('everything the shell needs is reachable', () => {
   it('offers the surfaces the product promises', () => {
     const present = new Set(everything(template('darwin')));
     for (const id of ['open-dialog', 'open-folder', 'save', 'save-as', 'find', 'find-replace',
-      'toggle-outline', 'toggle-sidebar', 'settings', 'close-tab']) {
+      'toggle-outline', 'quick-outline', 'toggle-links', 'toggle-sidebar', 'toggle-note-info', 'settings', 'close-tab']) {
       expect(present.has(id)).toBe(true);
     }
   });

@@ -80,16 +80,19 @@ export interface WorkspaceRailProps {
   readonly search: RailSearchProps;
   /** The links view's wiring, the same way. */
   readonly links: RailLinksProps;
+  /**Platform hint for chord tooltips. */
+  readonly mac?: boolean;
   /** Pages plugins have put in the rail, each a toggle beside search. */
   readonly pages?: readonly RailPageEntry[];
 }
 
-function Tab({ id, current, onSelect, children, testId }: {
+function Tab({ id, current, onSelect, children, testId, title }: {
   id: RailView;
   current: RailView;
   onSelect: (view: RailView) => void;
   children: ReactNode;
   testId: string;
+  title?: string;
 }) {
   const selected = current === id;
   return (
@@ -100,6 +103,7 @@ function Tab({ id, current, onSelect, children, testId }: {
       aria-selected={selected}
       aria-controls={`rail-view-${id}`}
       data-testid={testId}
+      title={title}
       className={selected ? 'rail-tab is-current' : 'rail-tab'}
       onClick={() => onSelect(id)}
     >
@@ -204,7 +208,7 @@ const NO_RULE = { left: '0px', width: '0px' };
 const ruleFor = (view: RailView) => (view === 'files' || view === 'outline' || view === 'links' ? INDICATOR[view] : NO_RULE);
 
 export function WorkspaceRail({
-  view, onView, showLinks, open = true, width, onResize, outline, onGoToBlock, currentHeading, tree, onCollapseTree, search, links, pages = [],
+  view, onView, showLinks, open = true, width, onResize, outline, onGoToBlock, currentHeading, tree, onCollapseTree, search, links, mac = true, pages = [],
 }: WorkspaceRailProps) {
   const page = open && view.startsWith('page:') ? pages.find((entry) => `page:${entry.key}` === view) ?? null : null;
   // The file tree is in front for its own tab, and for a plugin page that has gone.
@@ -318,8 +322,6 @@ export function WorkspaceRail({
       style={{ '--rail-width': `${width}px` } as CSSProperties}>
       <div
         className="rail-tabs"
-        role="tablist"
-        aria-label="Rail view"
         style={{
           '--rail-indicator-left': ruleFor(view).left,
           // The rule is drawn 100px wide and scaled to the label's width.
@@ -328,11 +330,27 @@ export function WorkspaceRail({
           '--rail-indicator-shown': ruleFor(view) === NO_RULE ? '0' : '1',
         } as CSSProperties}
       >
-        <Tab id="files" current={view} onSelect={onView} testId="rail-files">Files</Tab>
-        <Tab id="outline" current={view} onSelect={onView} testId="outline-toggle">Outline</Tab>
-        {showLinks && (
-          <Tab id="links" current={view} onSelect={onView} testId="links-toggle">Links</Tab>
-        )}
+        <div
+          className="rail-tablist"
+          role="tablist"
+          aria-label="Rail view"
+          onKeyDown={(event) => {
+            if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+            const order: RailView[] = showLinks ? ['files', 'outline', 'links'] : ['files', 'outline'];
+            const at = order.indexOf(view);
+            if (at < 0) return;
+            event.preventDefault();
+            const next = order[(at + (event.key === 'ArrowRight' ? 1 : -1) + order.length) % order.length]!;
+            onView(next);
+            globalThis.document.getElementById(`rail-tab-${next}`)?.focus();
+          }}
+        >
+          <Tab id="files" current={view} onSelect={onView} testId="rail-files" title={mac ? 'Files (⌃1)' : 'Files (Alt+1)'}>Files</Tab>
+          <Tab id="outline" current={view} onSelect={onView} testId="outline-toggle" title={mac ? 'Outline (⌃2)' : 'Outline (Alt+2)'}>Outline</Tab>
+          {showLinks && (
+            <Tab id="links" current={view} onSelect={onView} testId="links-toggle" title={mac ? 'Links (⌃4)' : 'Links (Alt+4)'}>Links</Tab>
+          )}
+        </div>
         {/* In the head rather than on the folder's row, because the row
             scrolls away with the tree, and a tree long enough to need tidying
             is one that has been scrolled. */}
@@ -363,7 +381,7 @@ export function WorkspaceRail({
         })}
         <button type="button" data-testid="rail-search"
           className={view === 'search' ? 'icon-button rail-search is-on' : 'icon-button rail-search'}
-          aria-label="Search in notes" aria-pressed={view === 'search'} title="Search in notes (⇧⌘F)"
+          aria-label="Search in notes" aria-pressed={view === 'search'} title={mac ? 'Search in notes (⌃3 · ⇧⌘F)' : 'Search in notes (Alt+3 · Ctrl+Shift+F)'}
           onMouseDown={(event) => {
             // Search field is focused while this is on. Without preventDefault
             // the input blurs first; on ubuntu CI that could drop the click so

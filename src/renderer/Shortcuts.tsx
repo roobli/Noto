@@ -25,12 +25,12 @@ import { SheetWidthHint, stepSheetWidth, type SheetWidthControl } from './sheet-
  * new ones marked New, gathered at the top, and the title bar's ? carries a
  * dot until the list is opened again.
  */
-export const GUIDE_EDITION = 10;
+export const GUIDE_EDITION = 11;
 
 /** What a Try It button does: the window leads there, or does it. */
 export type GuideTry =
   | 'note-info' | 'note-history' | 'ask' | 'review' | 'changes' | 'folder-info' | 'settings-memory'
-  | 'outline' | 'search' | 'quick-open' | 'palette';
+  | 'outline' | 'quick-outline' | 'search' | 'quick-open' | 'palette';
 
 interface Entry {
   readonly keys: readonly string[];
@@ -69,11 +69,13 @@ export function shortcutGroups(mac: boolean): Group[] {
         { keys: ['type:', 'scope:'], what: 'Say what to search and where, in the box: type:content, scope:works/jobs. Tab finishes them.' },
         { keys: [mod('[', mac), mod(']', mac)], what: 'Narrow or widen Quick Open, this guide, Browse Tags and the command palette, in four steps of the window. One width for all four, remembered.', since: 8 },
         { keys: ['[['], what: 'Typing two brackets asks which note you mean, and writes the link where they are.' },
-        { keys: [shift(mac) + mod('F', mac)], what: 'Search the whole vault from the rail, and keep the results while you read.', tryIt: 'search' },
+        { keys: [mac ? '⌃3' : 'Alt 3', shift(mac) + mod('F', mac)], what: 'Search the whole vault from the rail, and keep the results while you read.', tryIt: 'search' },
         { keys: [alt(mac) + mod('←', mac), alt(mac) + mod('→', mac)], what: 'Back and forward along the notes you have read.' },
-        { keys: [shift(mac) + mod('L', mac)], what: 'Show or hide the rail.' },
-        { keys: [mac ? '⌃⌘1' : 'Ctrl Shift 1'], what: 'The outline of this note, on Typora\'s key. Choosing a heading puts it a tenth of the way down the page, where the eye is; a heading folds with the arrow keys.', since: 8, tryIt: 'outline' },
-        { keys: ['Links'], what: "Opt-in from Settings: the rail's Links view shows what links here, what this links to, and what the vault's graph thinks is near." },
+        { keys: [mac ? '⌃1' : 'Alt 1', shift(mac) + mod('L', mac)], what: 'Show the file tree, or hide the rail when Files is already in front.', since: 11 },
+        { keys: [mac ? '⌃2' : 'Alt 2', mac ? '⌃⌘1' : 'Ctrl Shift 1'], what: 'The outline in the rail. If you came from Files, pressing the key a second time steps back to Files instead of closing the rail.', since: 11, tryIt: 'outline' },
+        { keys: [mac ? '⌃O' : 'Ctrl Shift O', '#'], what: 'Go to Heading over the page, or type # in Quick Open: lands on the current section and filters headings without touching the file tree.', since: 11, tryIt: 'quick-outline' },
+        { keys: [mac ? '⌃4' : 'Alt 4'], what: "The rail's Links view: what links here, what this links to, and what the vault's graph thinks is near.", since: 11 },
+        { keys: [mac ? '⌃0' : 'Alt 0'], what: 'Show or hide Note Info on the right.', since: 11, tryIt: 'note-info' },
         { keys: [alt(mac) + shift(mac) + mod('T', mac)], what: 'Browse tags, most used first, with the notes of the tag under the cursor beside them. Right goes to the notes, Enter opens one.', since: 7 },
       ],
     },
@@ -185,7 +187,7 @@ export interface ShortcutsProps {
 
 /** What each Try It needs in the window: a note in front, or an open folder. */
 export function tryNeeds(action: GuideTry, window: { readonly folder: boolean; readonly note: boolean }): string | null {
-  const note = action === 'note-info' || action === 'note-history' || action === 'ask' || action === 'outline';
+  const note = action === 'note-info' || action === 'note-history' || action === 'ask' || action === 'outline' || action === 'quick-outline';
   if (note && !window.note) return 'Open a note first';
   const folder = action === 'review' || action === 'changes' || action === 'folder-info' || action === 'settings-memory' || action === 'search' || action === 'quick-open';
   if (folder && !window.folder) return 'Open a folder first';
@@ -194,7 +196,7 @@ export function tryNeeds(action: GuideTry, window: { readonly folder: boolean; r
 
 const TRY_WORDS: Record<GuideTry, string> = {
   'note-info': 'Show Me', 'note-history': 'Show Me', ask: 'Try It', review: 'Show Me', changes: 'Show Me',
-  'folder-info': 'Show Me', 'settings-memory': 'Show Me', outline: 'Show Me', search: 'Try It', 'quick-open': 'Try It', palette: 'Try It',
+  'folder-info': 'Show Me', 'settings-memory': 'Show Me', outline: 'Show Me', 'quick-outline': 'Try It', search: 'Try It', 'quick-open': 'Try It', palette: 'Try It',
 };
 
 export function Shortcuts({ mac, onClose, seen = GUIDE_EDITION, onTry, unavailable, sheet }: ShortcutsProps) {

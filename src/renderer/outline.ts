@@ -21,6 +21,22 @@ export interface OutlineEntry {
   readonly text: string;
 }
 
+/** 1-based line number of `blockIndex` inside `document`, for Quick Open's live preview. */
+export function headingLineInDocument(document: NotoDocumentWire, blockIndex: number): number | null {
+  const span = document.spans[blockIndex];
+  if (!span) return null;
+  let line = 1;
+  let cursor = 0;
+  const { text } = document;
+  while (cursor < span.start) {
+    const nl = text.indexOf('\n', cursor);
+    if (nl === -1 || nl >= span.start) break;
+    line += 1;
+    cursor = nl + 1;
+  }
+  return line;
+}
+
 /**
  * Strip the leading `#` run and any trailing closing run from a heading.
  *
@@ -50,14 +66,6 @@ function entryFromHeading(blockIndex: number, markdown: string): OutlineEntry {
   return { blockIndex, depth, text: label || 'Untitled heading' };
 }
 
-/**
- * Build the outline from the open-path wire document.
- *
- * Main already classified every block. Reusing those kinds avoids a second
- * full-document parse on the UI thread at open (and again after each accepted
- * save), which on a half-megabyte note was hundreds of milliseconds of work
- * that competed with the editor Worker.
- */
 export function outlineFromDocument(document: NotoDocumentWire): OutlineEntry[] {
   const entries: OutlineEntry[] = [];
   const { text, origins, spans } = document;

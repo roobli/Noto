@@ -26,6 +26,9 @@ import type {
   WorkspaceCodeViewV1,
 } from '../shared/workspace/v1/contracts';
 import { QuickOpen, type QuickOpenMode } from './QuickOpen';
+import { QuickOutline } from './QuickOutline';
+import { OutlineSpine } from './OutlineSpine';
+import { selectRailTab, stepRailToggle, stepSearchRail, type RailState } from './rail-state';
 import type { SheetWidthControl } from './sheet-width';
 import { TOGGLE_CODE_WRAP } from './editor/noto/fence-view';
 import { FolderEmptyState } from './FolderEmptyState';
@@ -36,7 +39,7 @@ import { searchBoost, type FrecencyStoreV1 } from '../shared/search/v1/frecency'
 import { ConfirmedOpenRecorder } from '../shared/search/v1/confirmed-open';
 import type { NotoDocumentWire } from '../shared/markdown/v3/contracts';
 import { materializeSaveReply } from './file-truth-save';
-import { outlineFromDocument } from './outline';
+import { headingLineInDocument, outlineFromDocument } from './outline';
 import { blockForFragment } from './heading-anchor';
 import { PLUGIN_LIFECYCLE_VERSION, type PluginLifecycleSnapshot } from '../shared/plugins/lifecycle';
 import { rendererProofManifest, sidenotesManifest } from '../shared/plugins/proof-manifests';
@@ -269,6 +272,8 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
   const releasingRef = useRef(new Set<string>());
   /** A non-Markdown file shown read-only; null while editing a note. */
   const [codeView, setCodeView] = useState<WorkspaceCodeViewV1 | null>(null);
+  const codeViewRef = useRef(codeView);
+  codeViewRef.current = codeView;
   /** Status shown when no document is open, so it has nowhere per-document to live. */
   const [shellState, setShellState] = useState<UiState>('Opening');
   const activeIdRef = useRef<string | null>(null);
@@ -493,7 +498,7 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
    * wanting both spent two panels' width on navigation. They answer the same
    * question and now take turns in one region.
    */
-  const [rail, setRail] = useState<{ open: boolean; view: RailView }>({ open: false, view: 'files' });
+  const [rail, setRail] = useState<RailState>({ open: false, view: 'files', returnView: null });
   const railStateRef = useRef(rail);
   railStateRef.current = rail;
   const [settings, setSettings] = useState<NotoSettingsV1>(DEFAULT_SETTINGS);
@@ -722,6 +727,17 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
   const [quickOpen, setQuickOpen] = useState<{ open: boolean; mode: QuickOpenMode; linking?: boolean }>(
     { open: false, mode: 'files' },
   );
+  const [quickOutline, setQuickOutline] = useState<{ open: boolean; initialQuery: string; fromQuickOpen: boolean }>(
+    { open: false, initialQuery: '', fromQuickOpen: false },
+  );
+  const quickOutlineWasOpen = useRef(false);
+  useEffect(() => {
+    if (quickOutline.open) { quickOutlineWasOpen.current = true; return; }
+    if (!quickOutlineWasOpen.current) return;
+    quickOutlineWasOpen.current = false;
+    const activeEl = globalThis.document.activeElement;
+    if (activeEl === null || activeEl === globalThis.document.body) editorRef.current?.focus();
+  }, [quickOutline.open]);
   const [tagBrowser, setTagBrowser] = useState<{
     open: boolean;
     view: TagBrowserView;
@@ -856,12 +872,10 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
   const pluginHostRef = useRef<ReadonlyMap<string, RendererPluginHost> | null>(null);
   const pluginClientRef = useRef<RendererPluginClient | null>(null);
   const settingsButtonRef = useRef<HTMLButtonElement>(null);
-  /** Show a rail view, opening the rail if it is closed, and close it when the
-   *  view being asked for is already the one showing. */
+  /** Show a rail view, opening the rail if it is closed, and returning to
+   *  `files` when a view stepped to from `files` is toggled off again. */
   const toggleRail = useCallback((view: RailView) => {
-    setRail((current) => (current.open && current.view === view
-      ? { open: false, view }
-      : { open: true, view }));
+    setRail((current) => stepRailToggle(current, view));
   }, []);
   /* Below 900px the rail is an overlay on the document rather than a column
      beside it (noto-editor.scss), so like any overlay it gives way to a press
@@ -902,6 +916,11 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
     setRail((current) => (current.view === 'links' ? { ...current, view: 'files' } : current));
   }, [settings.railLinks]);
   const openSettings = useCallback((section: SettingsSection) => {
+    setQuickOpen((current) => ({ ...current, open: false }));
+    setQuickOutline({ open: false, initialQuery: '', fromQuickOpen: false });
+    setPaletteOpen(false);
+    setTagBrowser((current) => ({ ...current, open: false }));
+    setShortcuts(false);
     setPrefs((current) => {
       const closing = current.open && current.section === section && current.pluginDetailId === null;
       if (closing) {
@@ -1271,6 +1290,10 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
         // Same reason as the menu path: preferences is modal, and its scrim
         // would sit over the palette and swallow every click on a command.
         setPrefs((current) => ({ ...current, open: false }));
+        setQuickOpen((current) => ({ ...current, open: false }));
+        setQuickOutline({ open: false, initialQuery: '', fromQuickOpen: false });
+        setTagBrowser((current) => ({ ...current, open: false }));
+        setShortcuts(false);
         setPaletteOpen((current) => !current);
         return;
       }
@@ -2466,6 +2489,9 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
     if (!settings.fileTags) return;
     setPrefs((current) => ({ ...current, open: false }));
     setQuickOpen((current) => ({ ...current, open: false }));
+    setQuickOutline({ open: false, initialQuery: '', fromQuickOpen: false });
+    setPaletteOpen(false);
+    setShortcuts(false);
     setTagBrowser((current) => ({ ...current, open: true, view: tag ? { kind: 'notes', tag } : { kind: 'tags' }, loading: true }));
     const index = await window.notoWorkspace.tagIndex({ version: 1, requestId: rid('tag-index') });
     setTagBrowser((current) => ({
@@ -2989,22 +3015,51 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
         // Settings is modal and would sit over it, for the same reason the
         // command palette dismisses it.
         setPrefs((current) => ({ ...current, open: false }));
+        setQuickOutline({ open: false, initialQuery: '', fromQuickOpen: false });
+        setPaletteOpen(false);
+        setTagBrowser((current) => ({ ...current, open: false }));
+        setShortcuts(false);
         void ensureFileIndex();
         setQuickOpen((current) => ({ open: !(current.open && current.mode === 'files'), mode: 'files' }));
         break;
-      case 'search-content':
-        // Typora's chord opens the sidebar's search, which stays open while
-        // the notes it found are read one after another.
+      case 'quick-outline':
+        if (!editorRef.current || codeViewRef.current !== null || sourceModeRef.current) {
+          setQuickOutline({ open: false, initialQuery: '', fromQuickOpen: false });
+          if (!editorRef.current || codeViewRef.current !== null) setLocalMessage('Open a note first.');
+          break;
+        }
         setPrefs((current) => ({ ...current, open: false }));
         setQuickOpen((current) => ({ ...current, open: false }));
-        setRail({ open: true, view: 'search' });
+        setPaletteOpen(false);
+        setTagBrowser((current) => ({ ...current, open: false }));
+        setShortcuts(false);
+        setDebugConsole(false);
+        setQuickOutline((current) => ({ open: !current.open, initialQuery: '', fromQuickOpen: false }));
         break;
+      case 'search-content': {
+        setPrefs((current) => ({ ...current, open: false }));
+        setQuickOpen((current) => ({ ...current, open: false }));
+        setQuickOutline({ open: false, initialQuery: '', fromQuickOpen: false });
+        const searchFocused = globalThis.document.activeElement?.getAttribute('data-testid') === 'search-input';
+        const { next, refocusSearch } = stepSearchRail(railStateRef.current, searchFocused);
+        setRail(next);
+        if (refocusSearch) {
+          queueMicrotask(() => {
+            globalThis.document.querySelector<HTMLInputElement>('[data-testid="search-input"]')?.focus();
+          });
+        }
+        break;
+      }
       case 'command-palette':
         // Settings is modal, so leaving it open would put its scrim over the
         // palette and swallow every click on a command. Asking for a command to
         // run against the document is also a statement that you are done with
         // preferences.
         setPrefs((current) => ({ ...current, open: false }));
+        setQuickOpen((current) => ({ ...current, open: false }));
+        setQuickOutline({ open: false, initialQuery: '', fromQuickOpen: false });
+        setTagBrowser((current) => ({ ...current, open: false }));
+        setShortcuts(false);
         setPaletteOpen((current) => !current);
         break;
       // Every block and table command runs the editor's own code, so the menu
@@ -3139,6 +3194,10 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
       case 'toggle-outline':
         toggleRail('outline');
         break;
+      case 'toggle-links':
+        if (!latestSettingsRef.current.railLinks) changeSettings({ railLinks: true });
+        toggleRail('links');
+        break;
       case 'toggle-note-info':
         changeSettings({ infoOpen: !settings.infoOpen });
         break;
@@ -3153,16 +3212,23 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
         setTreeVersion((current) => ({ token: current.token + 1, only: null }));
         break;
       case 'shortcuts':
+        setPrefs((current) => ({ ...current, open: false }));
+        setQuickOpen((current) => ({ ...current, open: false }));
+        setQuickOutline({ open: false, initialQuery: '', fromQuickOpen: false });
+        setPaletteOpen(false);
+        setTagBrowser((current) => ({ ...current, open: false }));
         setShortcuts((open) => !open);
         break;
       case 'toggle-debug-console':
+        setQuickOutline({ open: false, initialQuery: '', fromQuickOpen: false });
         setDebugConsole((open) => !open);
         break;
       case 'tree-collapse-all':
-        setRail((current) => ({ ...current, open: true, view: 'files' }));
+        setRail((current) => ({ ...current, open: true, view: 'files', returnView: null }));
         setTreeCollapse((current) => current + 1);
         break;
       case 'source-code-mode':
+        setQuickOutline({ open: false, initialQuery: '', fromQuickOpen: false });
         if (editorRef.current) setSourceMode((current) => !current);
         break;
       case 'table-insert':
@@ -3197,7 +3263,14 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
       case 'settings':
         // Cmd+, again is muscle memory for leave: toggle closed from any section.
         if (prefsRef.current.open) closeSettings();
-        else setPrefs({ open: true, section: 'appearance', pluginDetailId: null, pluginDetailName: null });
+        else {
+          setQuickOpen((current) => ({ ...current, open: false }));
+          setQuickOutline({ open: false, initialQuery: '', fromQuickOpen: false });
+          setPaletteOpen(false);
+          setTagBrowser((current) => ({ ...current, open: false }));
+          setShortcuts(false);
+          setPrefs({ open: true, section: 'appearance', pluginDetailId: null, pluginDetailName: null });
+        }
         break;
       case 'toggle-sidebar':
         toggleRail('files');
@@ -3405,7 +3478,13 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
         break;
       }
       case 'settings-memory': openSettings('memory'); break;
-      case 'outline': setRail({ open: true, view: 'outline' }); break;
+      case 'quick-outline':
+        closeGuide();
+        if (document && codeView === null && !sourceMode) {
+          setQuickOutline({ open: true, initialQuery: '', fromQuickOpen: false });
+        }
+        break;
+      case 'outline': setRail({ open: true, view: 'outline', returnView: null }); break;
       case 'search': setRail({ open: true, view: 'search' }); break;
       case 'quick-open': void ensureFileIndex(); setQuickOpen({ open: true, mode: 'files' }); break;
       case 'palette': setPaletteOpen(true); break;
@@ -3452,12 +3531,13 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
               onSearch: searchContent,
               onOpenMatch: (...match: Parameters<typeof openMatch>) => { putOverlayRailAway(); return openMatch(...match); },
               currentPath: active?.opened.path ?? null,
-              onClose: () => setRail({ open: true, view: 'files' }),
+              onClose: () => setRail({ open: true, view: 'files', returnView: null }),
             }}
             view={rail.view}
+            mac={platform === 'darwin'}
             pages={railPageEntries}
             showLinks={settings.railLinks}
-            onView={(view) => setRail({ open: true, view })}
+            onView={(view) => setRail((current) => selectRailTab(current, view))}
             width={appliedRailWidth}
             onResize={(railWidth) => changeSettings({ railWidth: clampRailWidth(railWidth, window.innerWidth) })}
             outline={outline}
@@ -3509,7 +3589,7 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
           <button type="button" className="icon-button" data-testid="sidebar-toggle"
             aria-pressed={rail.open} aria-label={rail.open ? 'Hide the rail' : 'Show the rail'}
             title={rail.open ? 'Hide the rail' : 'Show the rail'}
-            onClick={() => toggleRail(rail.view)}>
+            onClick={() => setRail((current) => ({ open: !current.open, view: current.view, returnView: null }))}>
             <svg viewBox="0 0 16 16" aria-hidden="true">
               <rect x="1.75" y="2.75" width="12.5" height="10.5" rx="1.75" />
               <path d="M6.25 2.75v10.5" />
@@ -3875,6 +3955,22 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
                   )}
                 </section>}
         </main>
+        <OutlineSpine
+          canvasId="document-canvas"
+          activeId={activeId}
+          outline={outline}
+          currentHeading={currentHeading}
+          hidden={
+            !document
+            || codeView !== null
+            || sourceMode
+            || find.open
+            || (rail.open && rail.view === 'outline')
+            || unsavedDiffView !== null
+            || versionDiff !== null
+          }
+          onGoToBlock={(blockIndex) => { editorRef.current?.focusBlock(blockIndex, { at: 0.1 }); }}
+        />
         {unsavedDiffView && (
           <UnsavedDiff
             key={unsavedDiffView.serial}
@@ -3971,12 +4067,46 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
         onMake={folder.root ? makeFromQuickOpen : undefined}
         folderName={folder.root ? folder.root.split(/[\\/]/).filter(Boolean).pop() ?? '' : ''}
         linking={quickOpen.linking === true}
+        outline={outline}
+        currentHeading={currentHeading}
+        activeNoteTarget={opened && document !== null && codeView === null ? {
+          path: opened.path,
+          name: filename,
+          relativePath: folder.root && opened.path.startsWith(folder.root)
+            ? opened.path.slice(folder.root.length).replace(/^[\\/]+/, '').replace(/\\/g, '/')
+            : filename,
+        } : null}
+        headingLine={document ? (blockIndex) => headingLineInDocument(document, blockIndex) : undefined}
+        onGoToBlock={document !== null && codeView === null && !sourceMode ? (blockIndex) => {
+          editorRef.current?.focusBlock(blockIndex, { at: 0.1 });
+        } : undefined}
         onClose={() => {
           setQuickOpen((current) => ({ ...current, open: false }));
           // Closed without a choice, the keys go back where they were; on a note it opened, that note takes them.
           if (!quickChoseRef.current) editorRef.current?.focus();
           else (globalThis.document.activeElement as HTMLElement | null)?.blur();
           quickChoseRef.current = false;
+        }}
+      />
+
+      <QuickOutline
+        open={quickOutline.open}
+        outline={outline}
+        currentHeading={currentHeading}
+        initialQuery={quickOutline.initialQuery}
+        fromQuickOpen={quickOutline.fromQuickOpen}
+        sheet={sheetWidth}
+        onBackToQuickOpen={() => {
+          setQuickOutline({ open: false, initialQuery: '', fromQuickOpen: false });
+          void ensureFileIndex();
+          setQuickOpen({ open: true, mode: 'files' });
+        }}
+        onGoToBlock={(blockIndex) => {
+          editorRef.current?.focusBlock(blockIndex, { at: 0.1 });
+        }}
+        onClose={() => {
+          setQuickOutline({ open: false, initialQuery: '', fromQuickOpen: false });
+          editorRef.current?.focus();
         }}
       />
 
