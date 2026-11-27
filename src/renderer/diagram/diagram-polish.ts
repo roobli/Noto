@@ -38,6 +38,15 @@ export function polishDiagramSvg(
   const roles = semanticRoles(palette, dark);
   const clusterBg = mix(palette.raised, palette.paper, 0.45);
 
+  // 0. Normalize internal Mermaid font scale across diagram dialects so a
+  // sequence diagram (default 16px), state/class diagram, and flowchart (14px)
+  // share harmonious label proportions instead of looking mismatched.
+  for (const txt of svg.querySelectorAll<SVGElement | HTMLElement>(
+    '.actor text, .messageText, .noteText, .loopText, .labelText, g.stateGroup text, g.classGroup text',
+  )) {
+    txt.style.fontSize = '13.5px';
+  }
+
   // 1. Strip residual drop-shadows and add subtle architectural corner radius
   for (const shape of svg.querySelectorAll<SVGElement>('.node rect, .node polygon, .node path, .node circle, .cluster rect')) {
     shape.style.filter = 'none';

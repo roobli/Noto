@@ -15,11 +15,14 @@ import { chartVariables, labelColourOn, mix } from './chart-theme';
 import { polishDiagramSvg } from './diagram-polish';
 import { injectSemanticRoles, preferredLayout, stripDiagramHeader } from './diagram-roles';
 import { drawWholeGroups } from './flow-groups';
-import type { DiagramReply, DiagramRequest } from './protocol';
+import type { DiagramReply, DiagramRequest, DiagramScaleUpdate } from './protocol';
 
 const container = document.getElementById('diagram') as HTMLDivElement;
 
 let latest = 0;
+let currentScale = 1;
+let intrinsicWidth = 0;
+let intrinsicHeight = 0;
 /** The last request drawn, and the width it was laid out for, so a chart that lays out by width can be drawn again when the column changes. */
 let lastRequest: DiagramRequest | null = null;
 let laidOutFor = 0;
@@ -43,30 +46,90 @@ function isRequest(data: unknown): data is DiagramRequest {
     && typeof record.source === 'string'
     && typeof record.font === 'string'
     && typeof record.dark === 'boolean'
+    && (record.scale === undefined || (typeof record.scale === 'number' && Number.isFinite(record.scale) && record.scale > 0))
     && typeof record.palette === 'object' && record.palette !== null
     && Array.isArray((record.palette as { series?: unknown }).series);
 }
 
-function measure(): { width: number; height: number } {
-  const svg = container.querySelector('svg');
-  if (!svg) return { width: 0, height: 0 };
+function isScaleUpdate(data: unknown): data is DiagramScaleUpdate {
+  if (typeof data !== 'object' || data === null) return false;
+  const record = data as Record<string, unknown>;
+  return record.type === 'noto-diagram-scale'
+    && typeof record.scale === 'number'
+    && Number.isFinite(record.scale)
+    && record.scale > 0;
+}
+
+/**
+ * Lock the rendered SVG to its natural coordinate width (`viewBox * scale`)
+ * instead of Mermaid's `max-width: 100%` shrink-to-fit.
+ *
+ * Previously, a 2-node flowchart (`viewBox` 240px) rendered at 1:1 (`14px`
+ * labels), whereas a 12-node architecture diagram (`viewBox` 1580px) got
+ * squeezed into the 760px column (`max-width: 100%`), shrinking its text to
+ * ~`6.7px` right next to the 2-node diagram's `14px` text, and neither
+ * answered `fontSize` or `docZoom`.
+ *
+ * Sizing the SVG to `intrinsicWidth * scale` makes every diagram in the note
+ * share the exact same typography size and scale instantly with `fontSize` and
+ * `Cmd+/Cmd-` without re-running Mermaid/ELK layout.
+ */
+function applyScaleToSvg(svg: SVGSVGElement, scale: number): { width: number; height: number; naturalWidth: number } {
+  const clamped = Math.min(4, Math.max(0.4, scale));
+  currentScale = clamped;
+  if (intrinsicWidth <= 0 || intrinsicHeight <= 0) {
+    const vb = svg.viewBox?.baseVal;
+    if (vb && vb.width > 0 && vb.height > 0) {
+      intrinsicWidth = vb.width;
+      intrinsicHeight = vb.height;
+    } else {
+      const styleMax = Number.parseFloat(svg.style.maxWidth || '');
+      const attrW = Number.parseFloat(svg.getAttribute('width') ?? '');
+      const rect = svg.getBoundingClientRect();
+      intrinsicWidth = (Number.isFinite(styleMax) && styleMax > 0 ? styleMax : 0)
+        || (Number.isFinite(attrW) && attrW > 0 ? attrW : 0)
+        || rect.width;
+      intrinsicHeight = rect.height > 0 && rect.width > 0 && intrinsicWidth > 0
+        ? (rect.height * intrinsicWidth) / rect.width
+        : rect.height;
+    }
+  }
+  const targetWidth = Math.max(1, Math.ceil(intrinsicWidth * clamped));
+  const targetHeight = Math.max(1, Math.ceil(intrinsicHeight * clamped));
+  svg.style.maxWidth = 'none';
+  svg.style.width = `${targetWidth}px`;
+  svg.style.height = 'auto';
   const rect = svg.getBoundingClientRect();
-  return { width: Math.ceil(rect.width), height: Math.ceil(rect.height) };
+  return {
+    width: Math.ceil(rect.width) || targetWidth,
+    height: Math.ceil(rect.height) || targetHeight,
+    naturalWidth: targetWidth,
+  };
+}
+
+function measure(): { width: number; height: number; naturalWidth: number } {
+  const svg = container.querySelector('svg');
+  if (!svg) return { width: 0, height: 0, naturalWidth: 0 };
+  const rect = svg.getBoundingClientRect();
+  const naturalWidth = intrinsicWidth > 0 ? Math.max(1, Math.ceil(intrinsicWidth * currentScale)) : Math.ceil(rect.width);
+  return { width: Math.ceil(rect.width), height: Math.ceil(rect.height), naturalWidth };
 }
 
 async function draw(request: DiagramRequest): Promise<void> {
-  const { serial, source, palette, dark, font } = request;
+  const { serial, source, palette, dark, font, scale = 1 } = request;
   latest = serial;
   lastRequest = request;
+  currentScale = scale;
   // A chart laid out by width waits until the frame has one: off screen, the
   // editor has not laid the frame out yet, and a chart drawn for no width
   // would be drawn at the narrowest and then again.
   if (isXyChart(source) && room() < MIN_ROOM) { awaitingRoom = true; return; }
   awaitingRoom = false;
   laidOutFor = room();
-  // An xychart is laid out for the column and its labels (chart-layout.ts);
-  // what the note says in its own source or directive still wins.
-  const xyChart = isXyChart(source) ? xyLayout(readXyShape(source), laidOutFor) : undefined;
+  // Divide the available column width by `scale` so an xychart scaled up by
+  // `scale` afterwards fits the exact column width while matching scaled text!
+  const unscaledRoom = Math.max(240, Math.round(laidOutFor / Math.max(0.5, scale)));
+  const xyChart = isXyChart(source) ? xyLayout(readXyShape(source), unscaledRoom) : undefined;
   const layoutOverride = preferredLayout(source);
   mermaid.initialize({
     startOnLoad: false,
@@ -164,6 +227,8 @@ async function draw(request: DiagramRequest): Promise<void> {
     const { svg } = await mermaid.render(`noto-diagram-${serial}`, prepared);
     if (serial !== latest) return;
     container.innerHTML = svg;
+    intrinsicWidth = 0;
+    intrinsicHeight = 0;
     if (xyChart) {
       settleBars(xyChart.chartOrientation);
       capValueLabels(xyChart.xAxis.labelFontSize);
@@ -175,7 +240,8 @@ async function draw(request: DiagramRequest): Promise<void> {
       polishDiagramSvg(svgEl, palette, dark, font, { isElkFlowchart });
     }
     settleColours(palette);
-    reply({ type: 'noto-diagram-rendered', serial, ...measure() });
+    const sized = svgEl ? applyScaleToSvg(svgEl, scale) : measure();
+    reply({ type: 'noto-diagram-rendered', serial, ...sized });
   } catch (error) {
     if (serial !== latest) return;
     container.replaceChildren();
@@ -354,6 +420,17 @@ function settleColours(palette: DiagramRequest['palette']): void {
 
 window.addEventListener('message', (event) => {
   if (event.source !== window.parent) return;
+  if (isScaleUpdate(event.data)) {
+    const svgEl = container.querySelector('svg');
+    if (!svgEl) return;
+    if (lastRequest && isXyChart(lastRequest.source)) {
+      void draw({ ...lastRequest, scale: event.data.scale });
+      return;
+    }
+    const sized = applyScaleToSvg(svgEl, event.data.scale);
+    reply({ type: 'noto-diagram-rendered', serial: latest, ...sized });
+    return;
+  }
   if (!isRequest(event.data)) return;
   void draw(event.data);
 });

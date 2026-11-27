@@ -20,11 +20,25 @@ export interface DiagramRequest {
   readonly palette: DiagramPalette;
   readonly dark: boolean;
   readonly font: string;
+  /** Document typography scale (`--doc-scale`, 1 at 15px & 100% zoom). */
+  readonly scale: number;
+}
+
+export interface DiagramScaleUpdate {
+  readonly type: 'noto-diagram-scale';
+  readonly scale: number;
 }
 
 export type DiagramReply =
   | { readonly type: 'noto-diagram-ready' }
-  | { readonly type: 'noto-diagram-rendered'; readonly serial: number; readonly width: number; readonly height: number }
+  | {
+      readonly type: 'noto-diagram-rendered';
+      readonly serial: number;
+      readonly width: number;
+      readonly height: number;
+      /** Natural target width (`intrinsicWidth * scale`) so wide diagrams scroll cleanly instead of shrinking text. */
+      readonly naturalWidth: number;
+    }
   | {
       readonly type: 'noto-diagram-failed';
       readonly serial: number;

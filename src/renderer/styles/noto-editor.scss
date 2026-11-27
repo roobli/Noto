@@ -2944,6 +2944,21 @@
   cursor: text;
   user-select: none;
 }
+/* Same edge-shadow scroll scroller as `.noto-table-scroll` (`noto-editor.scss`):
+   a diagram narrower than the column sits centred with zero chrome; a wide
+   architecture diagram keeps its natural text scale instead of shrinking to
+   tiny letters and pans sideways cleanly inside the column! */
+.ProseMirror pre .noto-diagram-scroll {
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  --edge-shadow: color-mix(in srgb, var(--shadow) 16%, transparent);
+  background:
+    linear-gradient(to right, var(--paper) 40%, transparent) left center / 32px 100% no-repeat local,
+    linear-gradient(to left, var(--paper) 40%, transparent) right center / 32px 100% no-repeat local,
+    radial-gradient(farthest-side at 0 50%, var(--edge-shadow), transparent) left center / 12px 100% no-repeat scroll,
+    radial-gradient(farthest-side at 100% 50%, var(--edge-shadow), transparent) right center / 12px 100% no-repeat scroll;
+}
 .ProseMirror pre .noto-diagram-frame {
   display: block;
   width: 100%;
@@ -2953,9 +2968,74 @@
   color-scheme: normal;
   /* A press on the drawing is a press on the fence. */
   pointer-events: none;
-  /* The height is set once the drawing is measured, and set at once: easing
-     it moved every line below the diagram through 140ms of layout, on the
-     document, which does not move. */
+}
+
+/* Inline Fit & Full-view actions at the bottom-right corner:
+   Follows the exact auto-collapse / focus-expand rule and borderless look of
+   top-right `.noto-fence-tools`: hidden (`opacity: 0; pointer-events: none`)
+   whenever the pointer and caret are elsewhere, even while `Fit` is on, and
+   revealed only on `pre:hover`, `pre.noto-active-block`, or `:focus-within`. */
+.ProseMirror pre .noto-diagram-actions {
+  position: absolute;
+  bottom: 5px;
+  right: 6px;
+  z-index: 2;
+  display: none;
+  align-items: center;
+  gap: 2px;
+  padding: 1px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--paper) 92%, transparent);
+  box-shadow: -14px 0 10px -4px var(--paper);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--motion-micro) var(--ease-out);
+}
+.ProseMirror pre .noto-diagram[data-wide='true'] > .noto-diagram-actions {
+  bottom: 16px;
+}
+.ProseMirror pre .noto-diagram[data-state='rendered'] > .noto-diagram-actions {
+  display: flex;
+}
+.ProseMirror pre:hover .noto-diagram-actions,
+.ProseMirror pre.noto-active-block .noto-diagram-actions,
+.ProseMirror pre .noto-diagram-actions:focus-within {
+  opacity: 1;
+  pointer-events: auto;
+}
+.ProseMirror pre .noto-diagram-fit { display: none; }
+.ProseMirror pre .noto-diagram[data-oversized='true'] .noto-diagram-fit {
+  display: inline-flex;
+}
+.ProseMirror pre .noto-diagram-action {
+  @include hit-area.extend;
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 20px;
+  height: 20px;
+  margin: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  padding: 0 7px;
+  color: var(--muted);
+  font: calc(11.5px * var(--doc-scale, 1))/1 tokens.$ui;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--motion-micro) var(--ease-out), color var(--motion-micro) var(--ease-out);
+
+  svg { flex: none; }
+  &:hover {
+    background: color-mix(in srgb, var(--ink) 7%, transparent);
+    color: var(--ink);
+  }
+  &[aria-pressed='true'] {
+    background: color-mix(in srgb, var(--accent) 11%, transparent);
+    color: var(--accent);
+  }
+  &:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: 1px; }
 }
 .ProseMirror pre .noto-diagram[data-state='rendering'] .noto-diagram-frame { opacity: 0.5; }
 .ProseMirror pre .noto-diagram-status {
@@ -3890,7 +3970,14 @@
   /* Centred, as a diagram and a picture on a line of its own are, unless the
      note set it left or right. The same box in both themes, so the drawing
      sits in the same place whether or not the dark theme puts paper under it. */
-  img.noto-html-svg { display: block; margin: 0.6em auto; padding: 10px; border-radius: 6px; box-sizing: content-box; }
+  img.noto-html-svg {
+    display: block;
+    margin: 0.6em auto;
+    padding: 10px;
+    border-radius: 6px;
+    box-sizing: content-box;
+    zoom: var(--doc-scale, 1);
+  }
   [align='left'] img.noto-html-svg { margin-inline: 0 auto; }
   [align='right'] img.noto-html-svg { margin-inline: auto 0; }
   a { color: var(--accent); }

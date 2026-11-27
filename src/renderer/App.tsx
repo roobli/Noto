@@ -1086,12 +1086,13 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
     root.dataset.codeIndentGuides = settings.codeIndentGuides ? 'on' : 'off';
     root.dataset.codeTabMarkers = settings.codeTabMarkers ? 'on' : 'off';
     root.dataset.timelines = settings.timelines ? 'on' : 'off';
+    root.dataset.diagramFit = settings.diagramFit ? 'on' : 'off';
     root.dataset.focusMode = settings.focusMode ? 'on' : 'off';
     root.dataset.gitMarks = settings.gitMarks ? 'on' : 'off';
   }, [settings.fontSize, settings.docZoom, settings.uiScale, settings.railFontSize, settings.uiFontFamily, settings.railFontFamily,
     settings.lineHeight, settings.widthMode, settings.proseFace, settings.proseFontFamily,
     settings.codeLineNumbers, settings.codeWrap, settings.sheetWidth, settings.codeIndentGuides, settings.codeTabMarkers,
-    settings.timelines, settings.focusMode, settings.gitMarks]);
+    settings.timelines, settings.diagramFit, settings.focusMode, settings.gitMarks]);
 
   /**
    * The user's own stylesheet, layered over the theme.

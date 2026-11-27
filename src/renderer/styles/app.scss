@@ -2906,7 +2906,88 @@ section.plugin-group > .plugin-market-row.is-set-aside {
   translate: 3px 0;
 }
 @media print {
-  .outline-spine { display: none !important; }
+  .outline-spine,
+  .noto-diagram-actions,
+  .noto-diagram-lightbox { display: none !important; }
+}
+
+/* Full-window diagram lightbox (`openDiagramLightbox`):
+   Fits even a massive wide-and-tall diagram 100% inside the window at once,
+   with cursor-centred wheel zoom and 1:1 pointer drag pan. */
+.noto-diagram-lightbox {
+  animation: noto-fade var(--motion-default) var(--ease-out);
+  position: fixed;
+  inset: 0;
+  z-index: 85;
+  display: flex;
+  flex-direction: column;
+  background: color-mix(in srgb, var(--paper) 96%, transparent);
+  user-select: none;
+}
+.noto-diagram-lightbox-bar {
+  position: absolute;
+  top: 14px;
+  right: 18px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 6px;
+  border: 1px solid var(--hairline);
+  border-radius: 8px;
+  background: var(--overlay);
+  box-shadow: 0 8px 24px -10px color-mix(in srgb, var(--shadow) 24%, transparent);
+}
+.noto-diagram-lightbox-btn {
+  appearance: none;
+  min-height: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  padding: 0 8px;
+  color: var(--muted);
+  font: 500 12px/1 tokens.$ui;
+  cursor: pointer;
+
+  &:hover {
+    background: var(--surface-active);
+    color: var(--ink-strong);
+  }
+  &.is-on {
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+    color: var(--accent);
+  }
+}
+.noto-diagram-lightbox-zoom {
+  min-width: 44px;
+  padding: 0 4px;
+  color: var(--muted);
+  font: 400 11.5px/1 tokens.$mono;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.noto-diagram-lightbox-stage {
+  flex: 1 1 auto;
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  cursor: grab;
+
+  &.is-dragging { cursor: grabbing; }
+}
+.noto-diagram-lightbox-canvas {
+  transform: translate(var(--lb-x, 0px), var(--lb-y, 0px)) scale(var(--lb-scale, 1));
+  transform-origin: center center;
+  will-change: transform;
+}
+.noto-diagram-lightbox-frame {
+  display: block;
+  border: 0;
+  background: transparent;
+  pointer-events: none;
 }
 
 /* Quick open
@@ -3572,7 +3653,8 @@ section.plugin-group > .plugin-market-row.is-set-aside {
   .vault-menu-list, .guide-scrim, .settings-page, .settings-shell, .command-palette,
   .command-palette-scrim, .quick-outline-scrim, .quick-outline, .quick-scrim, .quick-open,
   .table-dialog-scrim, .table-dialog, .reload-confirm-scrim, .reload-confirm, .shortcuts,
-  .debug-console, .noto-git-popover, .tag-browser-scrim, .tag-browser, .outline-spine-card
+  .debug-console, .noto-git-popover, .tag-browser-scrim, .tag-browser, .outline-spine-card,
+  .noto-diagram-lightbox
 ) {
   animation: none;
 }
@@ -3943,9 +4025,12 @@ section.plugin-group > .plugin-market-row.is-set-aside {
   }
   h1, h2, h3, h4, h5, h6 { break-after: avoid-page; }
   pre, blockquote, table, img, .noto-alert { break-inside: avoid; }
-  /* Paper does not scroll: a table set wide on screen is fitted to the page
-     again, its columns wrapping, rather than cut at the edge. */
-  .noto-table-scroll { overflow: visible !important; background: none !important; }
+  /* Paper does not scroll: a table or wide diagram set wide on screen is
+     fitted to the page again rather than cut at the edge. */
+  .noto-table-scroll,
+  .noto-diagram-scroll { overflow: visible !important; background: none !important; }
+  .noto-diagram > svg,
+  .noto-diagram-scroll > svg { max-width: 100% !important; width: auto !important; height: auto !important; }
   .noto-table-frame[data-wide] .noto-table { width: 100% !important; min-width: 0 !important; max-width: 100% !important; }
   .noto-table-frame[data-wide] :is(th, td) { max-width: none !important; position: static !important; box-shadow: none !important; }
 }
@@ -4789,7 +4874,7 @@ section.plugin-group > .plugin-market-row.is-set-aside {
   margin: 0;
   padding: 12px 0 40px;
   font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
-  font-size: 0.9em;
+  font-size: calc(var(--doc-font-size, 15px) * 0.88);
   line-height: 1.55;
   tab-size: 4;
   flex: 1 0 auto;

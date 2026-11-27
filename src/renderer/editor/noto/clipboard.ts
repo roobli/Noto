@@ -318,7 +318,12 @@ export function materializeDiagram(live: HTMLElement, dest: HTMLElement): void {
     : null;
   dest.querySelectorAll('iframe').forEach((node) => node.remove());
   if (svg && live.dataset.state === 'rendered') {
-    dest.replaceChildren(svg.cloneNode(true));
+    const cloned = svg.cloneNode(true) as SVGSVGElement;
+    // Fit the exported drawing to the exported page/PDF column so wide diagrams
+    // never get clipped off the right edge of A4 paper.
+    cloned.style.maxWidth = '100%';
+    cloned.style.height = 'auto';
+    dest.replaceChildren(cloned);
     dest.dataset.state = 'rendered';
     return;
   }
