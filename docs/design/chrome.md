@@ -267,21 +267,23 @@ crescent rather than a bar. Every "you are here" mark in the app is its own
 absolutely positioned element with its own 1px radius and a 5px inset top and
 bottom, so it is a straight bar with round caps and looks like a decision.
 
-## Recent documents, in the status bar
+## The trail, in the status bar
 
 There was a tab bar. It was a row of chrome across the top of every screen, the
 loudest thing in the window, and it was doing a job nobody asked for: managing
 a set of open documents. What is actually wanted is a way back to the note you
 were just in.
 
-So it keeps four, sits in the status bar where a hint belongs, and has no close
-buttons, no drag, no overflow and no order to maintain. Four is what can be
-taken in without reading; past that it is a list, and a list of documents is the
-file tree, two feet to the left. The documents are still open behind it and
-`Cmd+W` still closes one; this is a signpost, not a manager.
-
-The current one is set in ink rather than boxed. At eleven pixels a filled chip
-is a smudge, and weight reads at any size.
+It became a row of note names, most recently used first, and that row moved
+under the reader: every switch put the note pressed at the front and shifted
+the rest, and the note in front repeated the title bar. Now it draws the trail
+that the title bar's arrows, `Cmd+Alt+Left` and `Cmd+Alt+Right`, and a
+two-finger swipe all walk, three notes each way, as marks rather than names: a
+hollow ring for each note behind, a filled pill in the accent for the one in
+front, a fainter ring for each note ahead. Going back or forward slides the
+pill; the marks never reorder. A note is on the trail once. Resting on a mark
+names its note beside the marks, a press goes there, and a note with unsaved
+edits has its ring in the accent. Closing a note with `Cmd+W` takes it off.
 
 ## Vault row (folder actions)
 

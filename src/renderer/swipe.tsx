@@ -53,8 +53,8 @@ interface Cue {
 const CUE_SIZE = 36;
 const CUE_INSET = 24;
 
-/** How long the cue takes to fade once the swipe has settled, in ms; the stylesheet's transition is the same. */
-const CUE_FADE_MS = 160;
+/** How long the cue is kept while it fades once the swipe has settled, in ms: `--motion-default` and a frame. */
+const CUE_FADE_MS = 120;
 /** How long after the fingers lift the cue waits for the tracker to say it has settled. */
 const SETTLE_WAIT_MS = 450;
 

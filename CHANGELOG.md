@@ -26,6 +26,8 @@ How releases are made, and what each channel receives, is in
 
 ### Changed
 
+- **The status bar's note row is now the trail, drawn as marks.**
+  It used to list note names most recently used first, so every switch moved the note you pressed to the front and shifted the rest. It now draws the same trail the back and forward arrows, `Command+Option+Left` and `Command+Option+Right`, and the two-finger swipe walk: a ring for each note behind, a filled pill for the one in front, a fainter ring for each note ahead. Going back or forward slides the pill and nothing reorders. Resting on a mark names its note beside the marks, and a press goes there. A note appears once on the trail, opening the note just ahead counts as a step forward, and closing a note takes it off.
 - **Command-[ and Command-] are the page width everywhere,** a list
   included. In a list they used to indent the item instead; a list item,
   numbered, bulleted or a task, is indented with Tab and Shift-Tab.

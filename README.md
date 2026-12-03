@@ -128,8 +128,9 @@ Open a file with `Cmd+O`, or open a folder with `Cmd+Alt+Shift+O` to get the
 workspace tree. `Cmd+P` (or `Cmd+.`) opens any note in it by name, and typing
 `#` into an empty `Cmd+P` box (or pressing `Control+O`, `Ctrl+Shift+O` off
 macOS) filters headings in the current note in place with ancestor breadcrumbs.
-Open notes sit behind a quiet Recent strip in the status bar rather than a
-classic tab bar. The rail on the left holds Files and Outline, plus icon
+There is no tab bar: the status bar draws the way you came as a row of marks,
+a ring for each note behind, a filled pill for the one in front and a fainter
+ring for each note ahead, and back and forward slide the pill along them. The rail on the left holds Files and Outline, plus icon
 toggles for Git Changes, Review and vault Search. The control at the top left
 opens and closes the rail, and `Control+1` (`Cmd+Shift+L`), `Control+2`
 (`Control+Cmd+1`) and `Control+3` open Files, Outline and Changes directly

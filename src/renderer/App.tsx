@@ -72,7 +72,7 @@ import { copyThroughSelection } from './editor/noto/clipboard';
 import type { WorkspaceEntryRefusalV1, WorkspaceExportKindV1, WorkspaceExportRefusalV1, WorkspaceGitBlocksV1, WorkspaceGitMarksV1, WorkspaceMemoryPrivacyReplyV1 } from '../shared/workspace/v1/contracts';
 import { LockGlyph } from './FileTree';
 import { EXPORT_PALETTE_COMMANDS } from '../shared/export/targets';
-import { EMPTY_TRAIL, forget as forgetTrail, record as recordTrail, stepBack, stepForward, type Trail } from './trail';
+import { EMPTY_TRAIL, forget as forgetTrail, jump as jumpAlongTrail, record as recordTrail, type Trail } from './trail';
 import { followedWords, undoneWords } from './relink-words';
 import { wikiCandidates, wikiTargetFor } from './wiki-target';
 import { wikiLinkText } from './editor/noto/wiki-trigger';
@@ -658,6 +658,19 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
     }
     setTrail((current) => recordTrail(current, activePath));
   }, [activePath]);
+  /*
+   * A note closed with Command-W leaves the trail: it is done with, and the
+   * strip would otherwise go on offering it. Only notes that were open and are
+   * not now are let go, so a note just opened is never caught before its tab
+   * arrives.
+   */
+  const openPathsRef = useRef<ReadonlySet<string>>(new Set());
+  useEffect(() => {
+    const open = new Set(tabs.map((tab) => tab.path));
+    const closed = [...openPathsRef.current].filter((path) => !open.has(path));
+    openPathsRef.current = open;
+    if (closed.length > 0) setTrail((current) => closed.reduce(forgetTrail, current));
+  }, [tabs]);
 
   /*
    * A short message, shown in the status line for a moment: from a plugin, or
@@ -1635,12 +1648,6 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
     jumping: () => pendingMatchRef.current !== null,
   });
 
-  const activateTab = useCallback((filePath: string) => {
-    void leaveNoteInFrontRef.current(filePath).then((leave) => {
-      if (leave) void window.notoWorkspace.activateTab({ version: 1, requestId: rid('tab-activate'), path: filePath });
-    });
-  }, []);
-
   /** The folders opened before, refreshed whenever one is. */
   const refreshRecentFolders = useCallback(() => {
     void window.notoWorkspace.recentFolders({ version: 1, requestId: rid('recent-folders') })
@@ -2332,9 +2339,9 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
   useEffect(() => { setInfoFolder(null); }, [folder.root]);
   useEffect(() => { if (!settings.infoOpen) setInfoFolder(null); }, [settings.infoOpen]);
 
-  /** One step along the trail, replayed as an open so nothing records it. */
-  const stepTrail = useCallback((direction: -1 | 1) => {
-    const step = direction < 0 ? stepBack(trail) : stepForward(trail);
+  /** Steps along the trail (negative is back), replayed as an open so nothing records it. */
+  const stepTrail = useCallback((offset: number) => {
+    const step = jumpAlongTrail(trail, offset);
     if (!step) return;
     // Settled before the trail moves, so staying on the note leaves the trail where it was.
     void leaveNoteInFrontRef.current(step.target).then((leave) => {
@@ -4191,7 +4198,7 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
       )}
       {opened && (
         <footer className={readOnly ? 'operational-status has-flag' : 'operational-status'}>
-          <RecentStrip tabs={tabs} dirty={dirtyDocumentIds} onActivate={activateTab} />
+          <RecentStrip trail={trail} tabs={tabs} dirty={dirtyDocumentIds} onJump={stepTrail} />
           <span className="status-path" title={opened.path}>{containingFolder}</span>
           {/* Only the resting states. Every other state is already on the title
               bar, and an unsaved document was announcing itself three times at

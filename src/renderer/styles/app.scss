@@ -739,62 +739,82 @@ button:disabled { color: var(--muted); opacity: 0.7; }
   padding-top: 3px;
 }
 
-/* Recent documents, in the status bar
+/* The trail, in the status bar (`RecentStrip.tsx`)
    -------------------------------------------------------------------------
-   What was a tab bar. Tabs were a row of chrome across the top of every screen
-   and the loudest thing in the window, doing a job nobody asked for: managing a
-   set of open documents. What is wanted is a way back to the note you were just
-   in, so this keeps four, has no close buttons and no order to maintain, and
-   lives where a hint belongs. `Cmd+W` still closes; this is a signpost. */
+   Marks, not names: a hollow ring for each note behind, the note in front as
+   a filled pill, a fainter ring for each note ahead. Going back or forward
+   slides the pill along marks that stay put. A mark's name comes up above it
+   when the pointer rests on it; a note with unsaved edits is marked in the
+   accent. */
 
 .recent-strip {
   grid-column: 1;
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 0;
   min-width: 0;
-  overflow: hidden;
 }
 
+/* 8px drawn, 18 to the pointer. */
 .recent-chip {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  flex: 0 1 auto;
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
   min-width: 0;
-  max-width: 11rem;
-  min-height: 18px;
+  min-height: 0;
+  padding: 0;
   border: 0;
-  border-radius: 4px;
+  border-radius: 50%;
   background: transparent;
-  padding: 1px 6px;
-  color: var(--muted);
-  font-size: 12px;
-  transition-property: color, background-color;
-  transition-duration: var(--motion-micro);
+  cursor: pointer;
+}
+.recent-chip[aria-current='page'] { width: 26px; cursor: default; }
+
+.recent-mark {
+  display: block;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 1.25px var(--mark-ink, var(--muted));
+  background: transparent;
+  /* The pill's width moves at once; its colour and the hover lift ease. */
+  transition-property: background-color, box-shadow, transform;
+  transition-duration: var(--motion-default);
   transition-timing-function: var(--ease-out);
 }
+.recent-chip[data-where='ahead'] .recent-mark { --mark-ink: color-mix(in srgb, var(--muted) 55%, var(--paper)); }
+.recent-chip[aria-current='page'] .recent-mark { width: 16px; background: var(--accent); box-shadow: none; }
+.recent-chip[data-dirty] .recent-mark { --mark-ink: var(--accent); }
+.recent-chip:not([aria-current]):hover .recent-mark,
+.recent-chip:focus-visible .recent-mark { --mark-ink: var(--ink); transform: scale(1.25); }
 
-.recent-chip:hover { background: var(--raised); color: var(--ink); }
-
-/* The one you are in is stated, not boxed: at eleven pixels a filled chip is a
-   smudge, and weight reads at any size. */
-.recent-chip.is-current { color: var(--ink); font-weight: 600; }
-
-.recent-chip-name {
-  min-width: 0;
+/* Kept in the button for finding a mark by its note, never drawn there. */
+.recent-name {
+  position: absolute;
+  width: 1px;
+  height: 1px;
   overflow: hidden;
-  text-overflow: ellipsis;
+  clip-path: inset(50%);
   white-space: nowrap;
 }
 
-.recent-dot {
-  flex: 0 0 auto;
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  background: var(--accent);
+/* The note a resting pointer is on, named beside the marks and gone with it. */
+.recent-label {
+  min-width: 0;
+  max-width: 16rem;
+  margin-left: 6px;
+  overflow: hidden;
+  color: var(--ink);
+  font-size: 12px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  opacity: 0;
+  transform: translateX(-3px);
+  transition: opacity var(--motion-micro) var(--ease-out), transform var(--motion-micro) var(--ease-out);
 }
+.recent-label[data-shown] { opacity: 1; transform: none; }
 
 /* Rail footer
    -------------------------------------------------------------------------
@@ -2743,7 +2763,7 @@ section.plugin-group > .plugin-market-row.is-set-aside {
   svg { width: 16px; height: 16px; fill: none; stroke: currentcolor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
   &[data-state='done'] { border-color: transparent; background: var(--accent); color: var(--paper); }
   /* Once the swipe has settled: a short fade, not a hold (`CUE_FADE_MS`). */
-  &[data-leaving] { opacity: 0; transition: opacity 160ms var(--ease-out); }
+  &[data-leaving] { opacity: 0; transition: opacity var(--motion-default) var(--ease-out); }
 }
 
 .outline-spine {
