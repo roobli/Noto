@@ -71,6 +71,7 @@ export function shortcutGroups(mac: boolean): Group[] {
         { keys: ['[['], what: 'Typing two brackets asks which note you mean, and writes the link where they are.' },
         { keys: [shift(mac) + mod('F', mac)], what: 'Search the whole vault from the rail, and keep the results while you read.', tryIt: 'search' },
         { keys: [alt(mac) + mod('←', mac), alt(mac) + mod('→', mac)], what: 'Back and forward along the notes you have read.' },
+        ...(mac ? [{ keys: ['Two fingers ← →'], what: 'On a trackpad, swipe with two fingers to go back and forward along the notes you have read, as a browser does. It follows System Settings → Trackpad → Swipe between pages, and leaves the gesture to a wide table or diagram that scrolls sideways.', since: 11 }] : []),
         { keys: [mac ? '⌃1' : 'Alt 1', shift(mac) + mod('L', mac)], what: 'Show the file tree, or hide the rail when Files is already in front.', since: 11 },
         { keys: [mac ? '⌃2' : 'Alt 2', mac ? '⌃⌘1' : 'Ctrl Shift 1'], what: 'The outline in the rail. If you came from Files, pressing the key a second time steps back to Files instead of closing the rail.', since: 11, tryIt: 'outline' },
         { keys: [mac ? '⌃3' : 'Alt 3'], what: "The rail's Changes view: every note that differs from the last git commit as a short tree, and pressing the key again steps right back to Files.", needs: 'The folder is in git.', since: 11, tryIt: 'changes' },

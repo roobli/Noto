@@ -137,7 +137,9 @@ opens and closes the rail, and `Control+1` (`Cmd+Shift+L`), `Control+2`
 pressed a second time; `Control+0` (`Alt+0`) toggles Note Info on the right,
 and when the prose column leaves room on the right, resting the pointer on the
 right-edge tick strip unveils a full-height scrollable outline without touching
-the file tree. `Cmd+F` finds, `Cmd+Alt+F` finds and replaces, `Cmd+Shift+P`
+the file tree. `Cmd+Alt+Left` and `Cmd+Alt+Right` go back and forward along the
+notes you have read, and on a Mac trackpad so does a two-finger swipe, tracked
+by macOS itself as in Safari. `Cmd+F` finds, `Cmd+Alt+F` finds and replaces, `Cmd+Shift+P`
 opens the command palette, `Cmd+Alt+I` opens the read-only Developer Console,
 and `Cmd+,` opens Settings (and closes it again), a full-page shell with
 categories, where plugins are turned on under the Plugins section. On Windows

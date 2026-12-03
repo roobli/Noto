@@ -123,6 +123,15 @@ const config: ForgeConfig = {
   ],
   hooks: {
     /**
+     * The trackpad swipe bridge, built before `extraResource` copies
+     * `resources/` into the app. macOS only, and only on a Mac: one universal
+     * file serves both architectures (`scripts/build-native.mjs`).
+     */
+    prePackage: async (_forgeConfig, platform) => {
+      if (platform !== 'darwin' || process.platform !== 'darwin') return;
+      execFileSync(process.execPath, [path.resolve(__dirname, 'scripts/build-native.mjs')], { stdio: 'inherit' });
+    },
+    /**
      * Adhoc-resign after pack when no Developer ID is configured.
      *
      * Packager rewrites Info.plist (bundle id) and the fuses plugin flips bits

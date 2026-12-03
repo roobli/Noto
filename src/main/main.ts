@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { isTrustedRendererSender } from './ipc/trusted-renderer';
+import { startTrackpadSwipe, swipeBridgePath, type TrackpadSwipe } from './trackpad-swipe';
 import { ipcMain } from 'electron';
-import { isWorkspaceDirtyEventV1, isWorkspaceTextReplyV1, isWorkspaceUnsavedEventV1 } from '../shared/workspace/v1/validate';
+import { isWorkspaceDirtyEventV1, isWorkspaceSwipeAnswerV1, isWorkspaceTextReplyV1, isWorkspaceUnsavedEventV1 } from '../shared/workspace/v1/validate';
 import {
   NOTO_WORKSPACE_VERSION, WORKSPACE_CHANNELS,
 } from '../shared/workspace/v1/contracts';
@@ -141,6 +142,7 @@ const evidenceDirectory = path.resolve(
 const logger = createLogger(evidenceDirectory);
 const rendererConsole: RendererConsoleState = { errors: 0, warnings: 0, recent: [] };
 let editorWindow: BrowserWindow | null = null;
+let trackpadSwipe: TrackpadSwipe | null = null;
 let session: WorkspaceSession | null = null;
 
 app.on('open-file', (event, filePath) => {
@@ -264,6 +266,11 @@ function createApplicationWindow(preloadPath: string, theme: NotoTheme = 'system
   if (windowAlwaysOnTop) editorWindow.setAlwaysOnTop(true);
   editorWindow.webContents.on('did-finish-load', applyInterfaceZoom);
   editorWindow.on('closed', () => { editorWindow = null; });
+  // Two fingers across the trackpad go back and forward, as in a browser (macOS).
+  trackpadSwipe?.stop();
+  trackpadSwipe = startTrackpadSwipe(editorWindow, swipeBridgePath(app.isPackaged, process.resourcesPath, app.getAppPath()),
+    (event, detail) => logger.log(event, detail));
+  editorWindow.on('closed', () => { trackpadSwipe?.stop(); trackpadSwipe = null; });
   // Closing the window quits the app (`window-all-closed`), so it asks the
   // same question quitting does, while the window is still there to go back to.
   editorWindow.on('close', (event) => {
@@ -692,6 +699,10 @@ async function run(): Promise<void> {
   // What the renderer last said about unsaved changes, which is the only
   // side that knows and the one thing a remote reader needs told.
   let documentDirty = false;
+  ipcMain.on(WORKSPACE_CHANNELS.swipeAnswer, (event, value: unknown) => {
+    if (!isTrustedRendererSender(editorWindow, event) || !isWorkspaceSwipeAnswerV1(value)) return;
+    trackpadSwipe?.answer(value.serial, value.back, value.forward);
+  });
   ipcMain.on(WORKSPACE_CHANNELS.dirtyChanged, (event, value: unknown) => {
     if (!isTrustedRendererSender(editorWindow, event) || !isWorkspaceDirtyEventV1(value)) return;
     documentDirty = value.dirty;

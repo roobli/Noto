@@ -11,6 +11,8 @@ How releases are made, and what each channel receives, is in
 
 ### Added
 
+- **Two-finger swipe back and forward on a Mac trackpad.**
+  Swiping with two fingers goes back and forward along the notes you have read, through macOS's own swipe tracker, so it feels and decides like Safari or Chrome and follows System Settings > Trackpad > Swipe between pages. A round cue comes in at the edge of the page as you swipe. Over a wide table, diagram or code line that scrolls sideways, and over a sheet such as Quick Open, the gesture stays with what is under your fingers. The tracker sits in a small native module that only acts when a horizontal gesture begins; scrolling and typing are untouched. macOS only for now.
 - **Multi-line `Tab` and `Shift+Tab` indentation inside code blocks and Source Code Mode.**
   Selecting one or more lines in a code block (or front matter, HTML, math, block source, and full Source Code Mode) and pressing `Tab` or `Shift+Tab` now batch-indents or outdents every touched line while preserving the selection range and respecting the block's existing indent style (`2` spaces, `4` spaces, or tabs). A collapsed caret inserts to the next stop on `Tab` and outdents the line on `Shift+Tab` without losing editor focus.
 - **Mermaid `Fit large diagrams to view` preference (on by default), unified 1:1 typography scale, `docZoom` sync, and `Full view` lightbox.**

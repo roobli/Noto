@@ -2716,6 +2716,34 @@ section.plugin-group > .plugin-market-row.is-set-aside {
   from { opacity: 0; translate: 8px 0; }
 }
 
+/* Two fingers across a Mac trackpad (`swipe.tsx`): a round mark at the edge
+   of the page the swipe leads to, coming in with the fingers as far as macOS
+   says the swipe has gone, and taking the accent once it says the swipe
+   completes. It follows the fingers rather than animating, so it has no
+   transition to reduce. */
+.swipe-cue {
+  position: fixed;
+  z-index: 30;
+  top: 50%;
+  width: 36px;
+  height: 36px;
+  margin-top: -18px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--hairline);
+  border-radius: 50%;
+  background: var(--raised);
+  color: var(--muted);
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--shadow) 14%, transparent);
+  pointer-events: none;
+  opacity: var(--swipe-progress, 0);
+  transform: translateX(calc(var(--swipe-from, -1) * (1 - var(--swipe-progress, 0)) * 24px));
+  transition: background-color var(--motion-micro) var(--ease-out), color var(--motion-micro) var(--ease-out);
+
+  svg { width: 16px; height: 16px; fill: none; stroke: currentcolor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+  &[data-state='done'] { border-color: transparent; background: var(--accent); color: var(--paper); }
+}
+
 .outline-spine {
   position: absolute;
   top: 0;

@@ -28,6 +28,7 @@ import type {
 import { QuickOpen, type QuickOpenMode } from './QuickOpen';
 import { QuickOutline } from './QuickOutline';
 import { OutlineSpine } from './OutlineSpine';
+import { TrackpadSwipe } from './swipe';
 import { selectRailTab, stepRailToggle, stepSearchRail, type RailState } from './rail-state';
 import type { SheetWidthControl } from './sheet-width';
 import { TOGGLE_CODE_WRAP } from './editor/noto/fence-view';
@@ -3934,6 +3935,8 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
                   )}
                 </section>}
         </main>
+        {/* Two fingers across a Mac trackpad: back and forward along the trail. */}
+        <TrackpadSwipe trail={trail} step={stepTrail} />
         <OutlineSpine
           canvasId="document-canvas"
           activeId={activeId}

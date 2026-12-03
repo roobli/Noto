@@ -40,6 +40,12 @@ export const WORKSPACE_CHANNELS = {
   noteLinks: 'noto:v1:workspace:note-links',
   /** Says whether the remote control is listening, so the window can show it. */
   remoteChanged: 'noto:v1:workspace:remote-changed',
+  /** Push: a two-finger horizontal swipe began; may it go back or forward here? See `WorkspaceSwipeQueryV1`. macOS only. */
+  swipeQuery: 'noto:v1:workspace:swipe-query',
+  /** The renderer's answer to `swipeQuery`. */
+  swipeAnswer: 'noto:v1:workspace:swipe-answer',
+  /** Push: how far the system's swipe tracker has the swipe. See `WorkspaceSwipeEventV1`. */
+  swipe: 'noto:v1:workspace:swipe',
   /** The renderer saying whether the note in front has unsaved changes. */
   dirtyChanged: 'noto:v1:workspace:dirty-changed',
   /** Every loaded note with unsaved changes, so closing and quitting can ask first. */
@@ -881,6 +887,34 @@ export interface WorkspaceRemoteEventV1 {
   readonly port: number | null;
 }
 
+/** A two-finger horizontal swipe on a Mac trackpad has begun, at a point in the page's CSS pixels. */
+export interface WorkspaceSwipeQueryV1 {
+  readonly version: typeof NOTO_WORKSPACE_VERSION;
+  readonly serial: number;
+  readonly x: number;
+  readonly y: number;
+}
+
+/** Whether that swipe may go back, or forward, from where it is. Neither leaves the gesture to the page. */
+export interface WorkspaceSwipeAnswerV1 {
+  readonly version: typeof NOTO_WORKSPACE_VERSION;
+  readonly serial: number;
+  readonly back: boolean;
+  readonly forward: boolean;
+}
+
+/**
+ * The swipe as macOS tracks it: `amount` from -1 to 1, positive toward back.
+ * `ended` is a swipe that completes, `cancelled` one that does not;
+ * `complete` is the tracker's last report, once its animation has settled.
+ */
+export interface WorkspaceSwipeEventV1 {
+  readonly version: typeof NOTO_WORKSPACE_VERSION;
+  readonly phase: 'began' | 'changed' | 'ended' | 'cancelled';
+  readonly amount: number;
+  readonly complete: boolean;
+}
+
 /** The most text a paste carries; past this it is a file, not a paste. */
 export const MAX_PASTE_TEXT = 8 * 1024 * 1024;
 
@@ -1565,6 +1599,9 @@ export interface NotoWorkspaceApiV1 {
   onMenuCommand(listener: (event: WorkspaceMenuEventV1) => void): () => void;
   onPasteText(listener: (event: WorkspacePasteEventV1) => void): () => void;
   onRemoteChanged(listener: (event: WorkspaceRemoteEventV1) => void): () => void;
+  onSwipeQuery(listener: (event: WorkspaceSwipeQueryV1) => void): () => void;
+  answerSwipe(event: WorkspaceSwipeAnswerV1): void;
+  onSwipe(listener: (event: WorkspaceSwipeEventV1) => void): () => void;
   reportDirty(event: WorkspaceDirtyEventV1): void;
   reportUnsaved(event: WorkspaceUnsavedEventV1): void;
   onTextRequest(listener: (event: WorkspaceTextRequestV1) => void): () => void;
