@@ -43,6 +43,8 @@ interface Cue {
   /** Positive is toward back, the left edge. */
   readonly amount: number;
   readonly done: boolean;
+  /** The swipe has settled and the cue is fading. */
+  readonly leaving: boolean;
   readonly left: number;
   readonly right: number;
 }
@@ -50,6 +52,11 @@ interface Cue {
 /** The cue's size and its distance in from the page's edge, clear of the rail's border. */
 const CUE_SIZE = 36;
 const CUE_INSET = 24;
+
+/** How long the cue takes to fade once the swipe has settled, in ms; the stylesheet's transition is the same. */
+const CUE_FADE_MS = 160;
+/** How long after the fingers lift the cue waits for the tracker to say it has settled. */
+const SETTLE_WAIT_MS = 450;
 
 /** How far the system's amount goes before the cue is fully in: a third of the way across. */
 const CUE_FULL_AT = 1 / 3;
@@ -76,10 +83,19 @@ export function TrackpadSwipe({ trail, step }: { trail: Trail; step: (direction:
     let stepped = false;
     // Its last report says it has settled; if that never comes, the cue still goes.
     let settle = 0;
+    let fade = 0;
+    const leave = () => {
+      stepped = false;
+      toward = 0;
+      setCue((current) => (current ? { ...current, leaving: true } : null));
+      window.clearTimeout(fade);
+      fade = window.setTimeout(() => setCue(null), CUE_FADE_MS);
+    };
     let toward = 0;
     let edges = { left: 0, right: window.innerWidth };
     const stopSwipe = workspace.onSwipe((event) => {
       if (event.phase === 'began') {
+        window.clearTimeout(fade);
         stepped = false;
         toward = 0;
         const canvas = (document.getElementById('document-canvas') ?? document.querySelector('.canvas-scroll'))?.getBoundingClientRect();
@@ -92,13 +108,13 @@ export function TrackpadSwipe({ trail, step }: { trail: Trail; step: (direction:
       }
       window.clearTimeout(settle);
       if (event.complete) {
-        setCue(null);
+        leave();
         return;
       }
-      if (event.phase === 'ended' || event.phase === 'cancelled') settle = window.setTimeout(() => setCue(null), 700);
-      setCue({ amount: event.amount !== 0 ? event.amount : toward * 0.0001, done: event.phase === 'ended', ...edges });
+      if (event.phase === 'ended' || event.phase === 'cancelled') settle = window.setTimeout(leave, SETTLE_WAIT_MS);
+      setCue({ amount: event.amount !== 0 ? event.amount : toward * 0.0001, done: event.phase === 'ended', leaving: false, ...edges });
     });
-    return () => { stopQuery(); stopSwipe(); window.clearTimeout(settle); };
+    return () => { stopQuery(); stopSwipe(); window.clearTimeout(settle); window.clearTimeout(fade); };
   }, []);
 
   if (cue === null || cue.amount === 0) return null;
@@ -110,7 +126,7 @@ export function TrackpadSwipe({ trail, step }: { trail: Trail; step: (direction:
     left: back ? `${cue.left + CUE_INSET}px` : `${cue.right - CUE_INSET - CUE_SIZE}px`,
   } as CSSProperties;
   return (
-    <div className="swipe-cue" data-testid="swipe-cue" data-way={back ? 'back' : 'forward'} data-state={cue.done ? 'done' : 'tracking'}
+    <div className="swipe-cue" data-testid="swipe-cue" data-way={back ? 'back' : 'forward'} data-state={cue.done ? 'done' : 'tracking'} data-leaving={cue.leaving ? 'true' : undefined}
       style={style} aria-hidden="true">
       <svg viewBox="0 0 16 16">
         <path d={back ? 'M12.5 8h-9M7.5 4 3.5 8l4 4' : 'M3.5 8h9M8.5 4l4 4-4 4'} />

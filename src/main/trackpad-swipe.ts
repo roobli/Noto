@@ -61,7 +61,9 @@ export function startTrackpadSwipe(
     const module = { exports: {} as SwipeBridge };
     process.dlopen(module, file);
     bridge = module.exports;
-    bridge.start(window.getNativeWindowHandle(), (kind, a, b, c) => {
+    // The newest tracker speaks for the cue; one still settling from an earlier swipe does not.
+    let latest = 0;
+    bridge.start(window.getNativeWindowHandle(), (kind, a, b, c, d) => {
       if (window.isDestroyed()) return;
       const contents = window.webContents;
       if (kind === 0) {
@@ -71,7 +73,8 @@ export function startTrackpadSwipe(
         return;
       }
       const phase = PHASES[a];
-      if (!phase) return;
+      if (!phase || d < latest) return;
+      latest = d;
       contents.send(WORKSPACE_CHANNELS.swipe, { version: 1, phase, amount: Math.max(-1, Math.min(1, b)), complete: c === 1 });
     });
   } catch (error) {

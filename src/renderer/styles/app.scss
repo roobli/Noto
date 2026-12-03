@@ -2742,6 +2742,8 @@ section.plugin-group > .plugin-market-row.is-set-aside {
 
   svg { width: 16px; height: 16px; fill: none; stroke: currentcolor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
   &[data-state='done'] { border-color: transparent; background: var(--accent); color: var(--paper); }
+  /* Once the swipe has settled: a short fade, not a hold (`CUE_FADE_MS`). */
+  &[data-leaving] { opacity: 0; transition: opacity 160ms var(--ease-out); }
 }
 
 .outline-spine {

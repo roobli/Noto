@@ -47,6 +47,11 @@ int serial = 0;
 int answer = -1;
 bool allowBack = false;
 bool allowForward = false;
+/**
+ * Bumped by every gesture that begins, so a tracker still settling from the
+ * last swipe neither ends the new gesture nor speaks for it.
+ */
+int generation = 0;
 
 /** Movement before the axis is decided, in points, so a tap of the fingers decides nothing. */
 constexpr CGFloat kDecideAfter = 6;
@@ -90,12 +95,18 @@ void track(NSEvent *event) {
   // not turn into forward on the way.
   const CGFloat least = allowForward ? -1 : 0;
   const CGFloat most = allowBack ? 1 : 0;
+  const int mine = generation;
+  // After the fingers lift, AppKit reports the settling animation with no
+  // phase at all; those reports carry the lift's own phase, so the app knows
+  // they are the swipe finishing (or springing back), and hears `complete`.
+  __block NSEventPhase lifted = NSEventPhaseBegan;
   [event trackSwipeEventWithOptions:NSEventSwipeTrackingLockDirection | NSEventSwipeTrackingClampGestureAmount
            dampenAmountThresholdMin:least
                                 max:most
                        usingHandler:^(CGFloat amount, NSEventPhase phase, BOOL complete, BOOL *) {
-                         post(1, static_cast<double>(phase), amount, complete ? 1 : 0, 0);
-                         if (complete) state = State::Idle;
+                         if (phase != NSEventPhaseNone) lifted = phase;
+                         post(1, static_cast<double>(lifted), amount, complete ? 1 : 0, mine);
+                         if (complete && mine == generation && state == State::Tracking) state = State::Idle;
                        }];
 }
 
@@ -107,6 +118,7 @@ NSEvent *onScroll(NSEvent *event) {
     // Fingers down again start afresh, even if the last swipe never said it
     // had settled: a tracker that went quiet must not leave every later
     // gesture to the page.
+    generation += 1;
     state = State::Deciding;
     sumX = 0;
     sumY = 0;
@@ -134,7 +146,8 @@ NSEvent *onScroll(NSEvent *event) {
     return event;
   }
 
-  if (state == State::Awaiting && answer != -1) {
+  // The tracker takes over only from a moving event, as AppKit requires.
+  if (state == State::Awaiting && answer != -1 && (phase & (NSEventPhaseBegan | NSEventPhaseChanged))) {
     if (answer == 1) {
       track(event);
       return nil;
@@ -207,6 +220,11 @@ napi_value Stop(napi_env env, napi_callback_info) {
   }
   target = nil;
   state = State::Idle;
+  // The callback belongs to the window that went; a new window brings its own.
+  if (sink != nullptr) {
+    napi_release_threadsafe_function(sink, napi_tsfn_abort);
+    sink = nullptr;
+  }
   return nullptr;
 }
 
