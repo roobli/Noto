@@ -1170,17 +1170,20 @@
 /* A line in the middle of its own band, 26px above and below at 15 as in
    the author's theme, rather than the top edge of a box with the band all
    underneath it. */
-/* The line itself is the author's theme's (1px of the rule colour), drawn a
-   shade stronger at the middle and fading to the edges, so it reads as a
-   break in the page rather than as the edge of a box; the band round it
-   gives the press room enough to select it. */
+/* One pixel of the strong line colour across the middle, fading to nothing
+   over the outer fifth on each side, so it reads as a pause between sections
+   rather than a bar ruled across the page. It was two pixels at nearly half
+   the ink's strength, which in a note with a rule before every heading drew
+   a stack of bars. `--line-strong` rather than the hairline, which in the
+   dark theme all but vanishes at this width. The band round it gives the
+   press room enough to select it. */
 .ProseMirror hr {
+  --hr-ink: var(--line-strong);
   position: relative;
-  height: 2px;
+  height: 1px;
   overflow: visible;
   border: 0;
-  border-radius: 1px;
-  background: color-mix(in srgb, var(--ink) 45%, var(--paper));
+  background: linear-gradient(to right, transparent, var(--hr-ink) 20%, var(--hr-ink) 80%, transparent);
   margin: calc(1.73 * var(--doc-font-size)) 0;
   cursor: default;
 }
@@ -1192,7 +1195,7 @@
 }
 
 .ProseMirror hr.ProseMirror-selectednode {
-  background: var(--accent);
+  --hr-ink: var(--accent);
   outline: none;
 }
 

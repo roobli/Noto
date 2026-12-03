@@ -76,7 +76,7 @@ table { border-collapse: collapse; width: 100%; font-size: 0.94em; }
 th, td { border-bottom: 1px solid var(--hairline); padding: 7px 10px; text-align: left; }
 th { font-weight: 600; }
 img { max-width: 100%; height: auto; }
-hr { border: 0; border-top: 1px solid var(--hairline); margin: 2em 0; }
+hr { height: 1px; border: 0; margin: 2em 0; background: linear-gradient(to right, transparent, rgb(32 30 28 / 0.22) 20%, rgb(32 30 28 / 0.22) 80%, transparent); }
 /* The colours Prism's tokens are given in the editor, restated for a page. The
    markup is already in the exported file; without these it is correct and grey. */
 .token.comment, .token.prolog, .token.doctype, .token.cdata { color: #8A857D; font-style: italic; }
