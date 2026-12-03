@@ -127,6 +127,7 @@ describe('the menu and the renderer agree on commands', () => {
       'reopen-closed', 'theme-none',
       // A second chord for a command the menu already names once.
       'quick-open-period', 'quick-open-typora', 'text-larger-plus',
+      'toggle-sidebar-legacy', 'toggle-outline-typora',
     ]);
     const sent = ids.filter((id) => !mainOnly.has(id));
     for (const id of sent) {
@@ -180,7 +181,7 @@ describe('everything the shell needs is reachable', () => {
   it('offers the surfaces the product promises', () => {
     const present = new Set(everything(template('darwin')));
     for (const id of ['open-dialog', 'open-folder', 'save', 'save-as', 'find', 'find-replace',
-      'toggle-outline', 'toggle-sidebar', 'settings', 'close-tab']) {
+      'toggle-outline', 'toggle-changes', 'quick-outline', 'toggle-sidebar', 'toggle-note-info', 'settings', 'close-tab']) {
       expect(present.has(id)).toBe(true);
     }
   });
@@ -268,7 +269,14 @@ describe('the text size keys', () => {
     expect(items.get('block-paragraph')?.accelerator).toBe('CmdOrCtrl+Alt+0');
     expect(items.get('block-heading-up')?.accelerator).toBe('CmdOrCtrl+Alt+Up');
     expect(items.get('block-heading-down')?.accelerator).toBe('CmdOrCtrl+Alt+Down');
-    // Off a Mac, Control-Alt with an arrow belongs to the desktop.
+    expect(items.get('toggle-sidebar')?.accelerator).toBe('Control+1');
+    expect(items.get('toggle-outline')?.accelerator).toBe('Control+2');
+    expect(items.get('toggle-changes')?.accelerator).toBe('Control+3');
+    expect(items.get('toggle-links')).toBeUndefined();
+    expect(items.get('toggle-note-info')?.accelerator).toBe('Control+0');
+    expect(items.get('tree-collapse-all')?.accelerator).toBe('Control+-');
+    expect(items.get('search-content')?.accelerator).toBe('CmdOrCtrl+Shift+F');
+    // Off a Mac, Control-Alt with an arrow belongs to the desktop, and rail keys move to Alt.
     const linux = new Map<string, MenuItemConstructorOptions>();
     const walkLinux = (list: readonly MenuItemConstructorOptions[]) => {
       for (const item of list) {
@@ -279,6 +287,8 @@ describe('the text size keys', () => {
     walkLinux(template('linux'));
     expect(linux.get('block-heading-up')?.accelerator).toBe('Ctrl+Shift+]');
     expect(linux.get('block-heading-down')?.accelerator).toBe('Ctrl+Shift+[');
+    expect(linux.get('toggle-changes')?.accelerator).toBe('Alt+3');
+    expect(linux.get('tree-collapse-all')?.accelerator).toBe('Alt+-');
     // No chord is taken twice by visible items.
     const visible = [...items.values()].filter((item) => item.visible !== false && typeof item.accelerator === 'string');
     const chords = visible.map((item) => item.accelerator as string);

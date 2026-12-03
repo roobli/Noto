@@ -204,6 +204,9 @@ export function coerceSettings(value: unknown): NotoSettingsV1 {
     timelines: typeof value.timelines === 'boolean'
       ? value.timelines
       : DEFAULT_SETTINGS.timelines,
+    diagramFit: typeof value.diagramFit === 'boolean'
+      ? value.diagramFit
+      : DEFAULT_SETTINGS.diagramFit,
     codeViewer: typeof value.codeViewer === 'boolean'
       ? value.codeViewer
       : DEFAULT_SETTINGS.codeViewer,
@@ -362,6 +365,7 @@ export function isSettingsReplyV1(value: unknown): value is SettingsReplyV1 {
     && typeof settings.codeIndentGuides === 'boolean'
     && typeof settings.codeTabMarkers === 'boolean'
     && typeof settings.timelines === 'boolean'
+    && typeof settings.diagramFit === 'boolean'
     && typeof settings.codeViewer === 'boolean'
     && typeof settings.sidenotes === 'boolean'
     && typeof settings.fileTags === 'boolean'

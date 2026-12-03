@@ -373,6 +373,15 @@ export interface NotoSettingsV1 {
    */
   readonly timelines: boolean;
   /**
+   * Fit wide or tall Mermaid diagrams inside the column and viewport by default
+   * instead of scrolling horizontally.
+   *
+   * On by default (`true`) so complex architecture and sequence diagrams can be
+   * taken in at a glance with zero scrollbars; individual diagrams can still
+   * toggle `Fit` off/on from their bottom-right bar, or open `Full view`.
+   */
+  readonly diagramFit: boolean;
+  /**
    * Open non-Markdown text and code files in a read-only viewer.
    *
    * On by default, matching the author's typora-plugin-lite `code-viewer`.
@@ -552,6 +561,7 @@ export const DEFAULT_SETTINGS: NotoSettingsV1 = Object.freeze({
   codeIndentGuides: true,
   codeTabMarkers: true,
   timelines: true,
+  diagramFit: true,
   codeViewer: true,
   autoPair: true,
   todoCheckTime: true,

@@ -1,9 +1,10 @@
-/* The frame is sized by the page that holds it; the drawing fills it. */
+/* The frame is sized by the page that holds it; the drawing keeps its natural
+   typography scale (`width` set from `viewBox * docScale` in `diagram.ts`) so
+   simple and complex diagrams share identical text sizes instead of shrinking
+   wide diagrams down to tiny letters. */
 html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; }
 #diagram { display: block; }
-/* Centred, as Typora sets a diagram: a drawing narrower than the column sat
-   against its left edge and read as a block that had failed to fill the line. */
-#diagram > svg { display: block; max-width: 100%; height: auto; margin: 0 auto; }
+#diagram > svg { display: block; height: auto; margin: 0 auto; }
 #diagram > svg foreignObject { overflow: visible; }
 #diagram > svg .edgeLabel rect { opacity: 0.92 !important; }
 #diagram > svg .labelBkg { border-radius: 3px; }

@@ -22,6 +22,7 @@ import Prism from 'prismjs';
 import 'prismjs/components/prism-markup';
 import 'prismjs/components/prism-markdown';
 import { blockAtOffset, offsetOfBlock } from './source-lines';
+import { indentCodeText } from './editor/noto/code-indent';
 
 /** Typing pauses this long before the document takes the text. */
 const SETTLE_MS = 350;
@@ -224,11 +225,23 @@ export function SourceMode({ initialText, startBlock, apply, onLeave, registerFl
         onKeyUp={noteCaret}
         onMouseUp={noteCaret}
         onKeyDown={(event) => {
-          // Tab is an indent here, not the next control: the text is the
-          // point of the mode. Through the command so it stays undoable.
+          // Tab / Shift-Tab indents or outdents the selected lines (or inserts
+          // at a collapsed caret) without moving focus to another control.
           if (event.key === 'Tab' && !event.metaKey && !event.ctrlKey && !event.altKey) {
             event.preventDefault();
-            document.execCommand('insertText', false, '  ');
+            const el = event.currentTarget;
+            const start = el.selectionStart ?? 0;
+            const end = el.selectionEnd ?? start;
+            const res = indentCodeText(el.value, Math.min(start, end), Math.max(start, end), event.shiftKey, 'md');
+            if (res.text !== el.value) {
+              onChange(res.text);
+              requestAnimationFrame(() => {
+                const input = inputRef.current;
+                if (!input) return;
+                input.setSelectionRange(res.from, res.to, el.selectionDirection ?? 'none');
+                caret.current = res.to;
+              });
+            }
           }
         }}
       />

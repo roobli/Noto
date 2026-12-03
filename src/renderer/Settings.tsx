@@ -93,7 +93,7 @@ function SectionGlyph({ name }: { name: SettingsSection }) {
 
 const SECTIONS: readonly { value: SettingsSection; label: string; keywords: string; buried?: boolean }[] = [
   { value: 'appearance', label: 'Appearance', keywords: 'theme dark light text size zoom interface sidebar rail tree font scale line height width rail stylesheet css font serif sans mono system family always on top float window links graph moc related backlinks' },
-  { value: 'editor', label: 'Editor', keywords: 'spell check images brackets pairs focus typewriter save autosave leave unsaved draft ask line numbers guides reload external disk sync watch file tags frontmatter' },
+  { value: 'editor', label: 'Editor', keywords: 'spell check images brackets pairs focus typewriter save autosave leave unsaved draft ask line numbers guides reload external disk sync watch file tags frontmatter diagram mermaid fit scroll' },
   { value: 'markdown', label: 'Markdown', keywords: 'smart quotes dashes ellipsis punctuation typography syntax' },
   { value: 'images', label: 'Images', keywords: 'image picture paste drop screenshot assets folder copy relative path escape url upload picgo bucket web remote iframe embed page video' },
   { value: 'updates', label: 'Updates', keywords: 'update upgrade release version github alpha stable testing channel download auto check launch' },
@@ -1036,13 +1036,6 @@ export function Settings({
                   testId="setting-sidebar-launch"
                 />
                 <Switch
-                  label="Links in the rail"
-                  hint="Backlinks, outbound links, and related notes from the vault graph. Off until you want a linked vault, not a writing surface."
-                  checked={settings.railLinks}
-                  onChange={(value) => onChange({ railLinks: value })}
-                  testId="setting-rail-links"
-                />
-                <Switch
                   label="Keep the window on top"
                   hint="Above every other window, for writing beside something you are reading from."
                   checked={settings.alwaysOnTop}
@@ -1160,6 +1153,13 @@ export function Settings({
                   checked={settings.timelines}
                   onChange={(value) => onChange({ timelines: value })}
                   testId="setting-timelines"
+                />
+                <Switch
+                  label="Fit large diagrams to view"
+                  hint="Fits wide or tall Mermaid diagrams into the page and window by default so the whole drawing shows without scrolling. Off draws every diagram at 1:1 text scale and scrolls wide ones; each diagram's Fit button can still flip its own view."
+                  checked={settings.diagramFit}
+                  onChange={(value) => onChange({ diagramFit: value })}
+                  testId="setting-diagram-fit"
                 />
                 <p className="pref-group">Files</p>
                 <Switch

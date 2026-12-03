@@ -32,6 +32,8 @@ import { isComposing } from './ime';
 import { changedWords, folderWords, QuickPreview, type PreviewTarget, type PreviewValue } from './QuickPreview';
 import { readableHit } from './quick-preview';
 import { quickActions, type QuickAction } from './quick-open-make';
+import { filterOutlineCandidates, prepareOutlineCandidates, type HeadingCandidate } from './QuickOutline';
+import type { OutlineEntry } from './outline';
 import { SheetWidthHint, stepSheetWidth, type SheetWidthControl } from './sheet-width';
 import { QUICK_SPLIT_MAX, QUICK_SPLIT_MIN, type QuickOpenPreviewV1 } from '../shared/settings/v1/contracts';
 
@@ -123,6 +125,13 @@ export interface QuickOpenProps {
     Promise<{ readonly made: string } | { readonly refused: string }>;
   /** The open folder's name, for "in …" on a row that makes something at its top. */
   readonly folderName?: string;
+  /** Current note's headings and active section, so typing `#` in Names expands
+   *  the outline directly in place inside Quick Open without moving the window. */
+  readonly outline?: readonly OutlineEntry[];
+  readonly currentHeading?: number;
+  readonly activeNoteTarget?: { readonly path: string; readonly name: string; readonly relativePath: string } | null;
+  readonly headingLine?: (blockIndex: number) => number | null;
+  readonly onGoToBlock?: (blockIndex: number) => void;
 }
 
 /** The mark at the head of an action row: what it makes, or that it opens from elsewhere. */
@@ -192,6 +201,7 @@ export function QuickOpen({
   open, disabledShortcuts = [], mode, onMode, onSearchContent, onOpenMatch,
   entries, frecency, truncated, canInsertLink, linking = false, onOpenFile, onInsertLink, onClose,
   sheet, onPreview, onMake, folderName = '',
+  outline = [], currentHeading, activeNoteTarget = null, headingLine, onGoToBlock,
   split = 50, onSplit, previewView = 'rendered', onPreviewView,
 }: QuickOpenProps) {
   const [query, setQuery] = useState('');
@@ -233,6 +243,18 @@ export function QuickOpen({
     : parsed.type === 'file' ? 'files' : parsed.type === 'folder' ? 'folders' : 'content';
   const effectiveScope = parsed.scope ?? scope;
   const terms = parsed.terms;
+  const inPlaceOutline = !linking
+    && onGoToBlock !== undefined
+    && effectiveMode === 'files'
+    && effectiveScope.length === 0
+    && parsed.type === null
+    && query.startsWith('#');
+  const outlineCandidates = useMemo(() => prepareOutlineCandidates(outline), [outline]);
+  const outlineMatch = useMemo(
+    () => (inPlaceOutline ? filterOutlineCandidates(outlineCandidates, query) : { items: [], terms: '' }),
+    [inPlaceOutline, outlineCandidates, query],
+  );
+  const outlineFiltering = outlineMatch.terms.length > 0;
 
   const [content, setContent] = useState<{
     matches: readonly WorkspaceContentMatchV1[]; truncated: boolean; timedOut: boolean;
@@ -342,7 +364,15 @@ export function QuickOpen({
     );
   }, [candidates, frecency, terms, effectiveScope]);
 
-  useEffect(() => { setSelected(0); setNotice(null); }, [query]);
+  useEffect(() => {
+    setNotice(null);
+    if (inPlaceOutline && outlineMatch.terms.length === 0) {
+      const currentAt = outlineCandidates.findIndex((item) => item.entry.blockIndex === currentHeading);
+      setSelected(currentAt >= 0 ? currentAt : 0);
+      return;
+    }
+    setSelected(0);
+  }, [query, inPlaceOutline, outlineMatch.terms.length, outlineCandidates, currentHeading]);
 
   /*
    * What can be done with what was typed besides opening a match: open a
@@ -350,7 +380,7 @@ export function QuickOpen({
    * it names here. Drawn after the matches, so Enter on a query that matched
    * still opens the match, and the only rows when nothing did.
    */
-  const actions = useMemo<QuickAction[]>(() => (effectiveMode === 'content' || linking
+  const actions = useMemo<QuickAction[]>(() => (inPlaceOutline || effectiveMode === 'content' || linking
     ? []
     : quickActions({
       terms,
@@ -359,12 +389,12 @@ export function QuickOpen({
       notes: candidates.map((candidate) => candidate.entry),
       folders,
       canMake: onMake !== undefined,
-    })), [effectiveMode, linking, terms, effectiveScope, candidates, folders, onMake]);
+    })), [inPlaceOutline, effectiveMode, linking, terms, effectiveScope, candidates, folders, onMake]);
 
   useEffect(() => {
     listRef.current?.querySelector('[aria-selected="true"]')
       ?.scrollIntoView({ block: 'nearest' });
-  }, [selected, results]);
+  }, [selected, results, outlineMatch.items]);
 
   /*
    * The row under the pointer is the selected row, as the keys' row is: one
@@ -391,9 +421,17 @@ export function QuickOpen({
     onClose();
   }, [onClose, onOpenMatch, terms]);
 
-  const baseCount = effectiveMode === 'content'
-    ? content.matches.length
-    : effectiveMode === 'folders' ? folderResults.length : results.length;
+  const chooseHeading = useCallback((candidate: HeadingCandidate | undefined) => {
+    if (!candidate || !onGoToBlock) return;
+    onGoToBlock(candidate.entry.blockIndex);
+    onClose();
+  }, [onClose, onGoToBlock]);
+
+  const baseCount = inPlaceOutline
+    ? outlineMatch.items.length
+    : effectiveMode === 'content'
+      ? content.matches.length
+      : effectiveMode === 'folders' ? folderResults.length : results.length;
   const rowCount = baseCount + actions.length;
 
   /*
@@ -404,8 +442,8 @@ export function QuickOpen({
    * job of moving along the tabs when there is nothing to take.
    */
   const completions = useMemo(
-    () => completeQuery(query, caret, folders),
-    [query, caret, folders],
+    () => (inPlaceOutline ? { candidates: [], ghost: '' } : completeQuery(query, caret, folders)),
+    [inPlaceOutline, query, caret, folders],
   );
 
   const takeCompletion = useCallback((completion: Completion | undefined) => {
@@ -579,6 +617,10 @@ export function QuickOpen({
     }
     if (event.key === 'Enter') {
       event.preventDefault();
+      if (inPlaceOutline) {
+        chooseHeading(outlineMatch.items[selected]);
+        return;
+      }
       // A half-written operator is finished rather than searched for.
       if (/^(?:type|scope):/i.test(query.slice(0, caret).split(/\s/).at(-1) ?? '')
         && takeCompletion(completions.candidates[0])) return;
@@ -591,12 +633,16 @@ export function QuickOpen({
     }
   };
 
-  // The note in front of the list, for the preview: the selected file, or the selected match at its line.
-  const previewTarget: PreviewTarget | null = effectiveMode === 'files'
-    ? (results[selected] ? { ...results[selected]!.entry, line: null } : null)
-    : effectiveMode === 'content' && content.matches[selected]
-      ? { path: content.matches[selected]!.path, name: content.matches[selected]!.name, relativePath: content.matches[selected]!.relativePath, line: content.matches[selected]!.lines[0]?.lineNumber ?? null }
-      : null;
+  // The note in front of the list, for the preview: the selected heading's line in the active note, the selected file, or the selected match at its line.
+  const previewTarget: PreviewTarget | null = inPlaceOutline
+    ? (activeNoteTarget && outlineMatch.items[selected]
+      ? { ...activeNoteTarget, line: headingLine?.(outlineMatch.items[selected]!.entry.blockIndex) ?? null }
+      : activeNoteTarget ? { ...activeNoteTarget, line: null } : null)
+    : effectiveMode === 'files'
+      ? (results[selected] ? { ...results[selected]!.entry, line: null } : null)
+      : effectiveMode === 'content' && content.matches[selected]
+        ? { path: content.matches[selected]!.path, name: content.matches[selected]!.name, relativePath: content.matches[selected]!.relativePath, line: content.matches[selected]!.lines[0]?.lineNumber ?? null }
+        : null;
   const previewKey = previewTarget ? `${previewTarget.path}\n${previewTarget.line ?? ''}` : '';
   const previews = useRef(new Map<string, { readonly value: PreviewValue; readonly at: number }>());
   const [preview, setPreview] = useState<{ key: string; value: PreviewValue | null } | null>(null);
@@ -648,14 +694,18 @@ export function QuickOpen({
   const total = candidates.length.toLocaleString('en');
   const count = (value: number, more = false) => <b>{value.toLocaleString('en')}{more ? '+' : ''}</b>;
   const lines = content.matches.reduce((sum, match) => sum + match.occurrences, 0);
-  const tally = effectiveMode === 'content'
-    ? (terms.trim().length === 0 ? <>{total} notes</>
-      : searching ? <>searching {total}…</>
-      : <>{count(lines)} {lines === 1 ? 'line' : 'lines'} in {count(content.matches.length, content.truncated)} {content.matches.length === 1 ? 'note' : 'notes'}</>)
-    : effectiveMode === 'folders'
-      ? (terms.trim().length === 0 ? <>{folders.length.toLocaleString('en')} folders</> : <>{count(folderResults.length)} of {folders.length.toLocaleString('en')}</>)
-      : terms.trim().length === 0 ? <>{total} notes</>
-      : <>{count(results.length, results.length >= LIMIT)} of {total}</>;
+  const tally = inPlaceOutline
+    ? (outlineFiltering
+      ? <>{count(outlineMatch.items.length)} of {outline.length.toLocaleString('en')}</>
+      : <>{outline.length.toLocaleString('en')} {outline.length === 1 ? 'heading' : 'headings'}</>)
+    : effectiveMode === 'content'
+      ? (terms.trim().length === 0 ? <>{total} notes</>
+        : searching ? <>searching {total}…</>
+        : <>{count(lines)} {lines === 1 ? 'line' : 'lines'} in {count(content.matches.length, content.truncated)} {content.matches.length === 1 ? 'note' : 'notes'}</>)
+      : effectiveMode === 'folders'
+        ? (terms.trim().length === 0 ? <>{folders.length.toLocaleString('en')} folders</> : <>{count(folderResults.length)} of {folders.length.toLocaleString('en')}</>)
+        : terms.trim().length === 0 ? <>{total} notes</>
+        : <>{count(results.length, results.length >= LIMIT)} of {total}</>;
 
   /** Where a row that makes something puts it: the folder narrowed to, or the open one. */
   const makingIn = effectiveScope.length > 0 ? effectiveScope : folderName;
@@ -717,10 +767,14 @@ export function QuickOpen({
         }}
       >
         <div className="quick-input-row">
-          <svg className="quick-glass" viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
-            <circle cx="7" cy="7" r="4.6" />
-            <path d="M10.4 10.4 14 14" />
-          </svg>
+          {inPlaceOutline ? (
+            <span className="quick-glass quick-hash-glyph" aria-hidden="true">#</span>
+          ) : (
+            <svg className="quick-glass" viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
+              <circle cx="7" cy="7" r="4.6" />
+              <path d="M10.4 10.4 14 14" />
+            </svg>
+          )}
           {effectiveScope.length > 0 && (
             <button
               type="button"
@@ -762,7 +816,11 @@ export function QuickOpen({
             aria-controls="quick-open-results"
             aria-activedescendant={selected < rowCount ? `quick-result-${selected}` : undefined}
             value={query}
-            onChange={(event) => { setQuery(event.target.value); setCaret(event.target.selectionStart ?? event.target.value.length); }}
+            onChange={(event) => {
+              const next = event.target.value;
+              setQuery(next);
+              setCaret(event.target.selectionStart ?? next.length);
+            }}
             onSelect={(event) => setCaret((event.target as HTMLInputElement).selectionStart ?? 0)}
             onKeyDown={onKeyDown}
           />
@@ -814,7 +872,43 @@ export function QuickOpen({
           style={previewShown ? { gridTemplateColumns: `minmax(0, ${shownSplit}fr) ${GUTTER}px minmax(0, ${100 - shownSplit}fr)` } : undefined}
         >
         <div className="quick-results" id="quick-open-results" role="listbox" ref={listRef}>
-          {effectiveMode === 'folders' ? (<>
+          {inPlaceOutline ? (
+            outline.length === 0 ? (
+              <p className="quick-empty" data-testid="quick-outline-empty">This document has no headings.</p>
+            ) : outlineMatch.items.length === 0 ? (
+              <p className="quick-empty" data-testid="quick-outline-empty">No heading matches <b>{outlineMatch.terms}</b>.</p>
+            ) : (
+              outlineMatch.items.map((candidate, index) => {
+                const isHere = candidate.entry.blockIndex === currentHeading;
+                return (
+                  <button
+                    key={candidate.entry.blockIndex}
+                    id={`quick-result-${index}`}
+                    type="button"
+                    role="option"
+                    tabIndex={-1}
+                    aria-selected={index === selected}
+                    aria-current={isHere ? 'location' : undefined}
+                    data-testid="quick-heading"
+                    data-indent={outlineFiltering ? 0 : candidate.treeIndent}
+                    data-filtering={outlineFiltering ? 'true' : 'false'}
+                    className={`quick-result quick-heading-row${index === selected ? ' is-selected' : ''}${isHere ? ' is-here' : ''}`}
+                    onMouseMove={hoverRow(index)}
+                    onClick={() => chooseHeading(candidate)}
+                  >
+                    <span className="quick-name quick-heading-name">
+                      {outlineFiltering && <span className="quick-heading-level" aria-hidden="true">H{candidate.entry.depth}</span>}
+                      <Highlighted text={candidate.entry.text} query={outlineMatch.terms} />
+                    </span>
+                    {!outlineFiltering && isHere && <span className="quick-meta quick-heading-here">here</span>}
+                    {outlineFiltering && candidate.crumb.length > 0 && (
+                      <span className="quick-path" title={candidate.crumb}>{candidate.crumb}</span>
+                    )}
+                  </button>
+                );
+              })
+            )
+          ) : effectiveMode === 'folders' ? (<>
             {noticeRow}
             {folderResults.length === 0 && actionRows === null
               ? (
@@ -967,7 +1061,7 @@ export function QuickOpen({
           </div>
         )}
         {previewShown && (previewTarget
-          ? <QuickPreview target={previewTarget} value={previewValue} query={effectiveMode === 'content' ? terms : ''} view={previewView} />
+          ? <QuickPreview target={previewTarget} value={previewValue} query={inPlaceOutline ? (outlineMatch.items[selected]?.entry.text ?? '') : effectiveMode === 'content' ? terms : ''} view={previewView} />
           : (
             <aside className="quick-preview is-blank" data-testid="quick-preview">
               <p className="quick-preview-empty">
@@ -985,7 +1079,12 @@ export function QuickOpen({
               one key, and only one of them true. */}
           {/* Enter's word is the selected row's: a row that makes something is not one that opens. */}
           {rowCount > 0 && <span><kbd>↑</kbd> <kbd>↓</kbd> choose</span>}
-          {selectedMakes
+          {inPlaceOutline ? (
+            <>
+              {rowCount > 0 && <span><kbd>↩</kbd> jump</span>}
+              {query === '#' && <span><kbd>⌫</kbd> notes</span>}
+            </>
+          ) : selectedMakes
             ? <span><kbd>↩</kbd> make it</span>
             : <>
               {!linking && effectiveMode !== 'folders' && <span><kbd>↩</kbd> open</span>}
@@ -994,7 +1093,10 @@ export function QuickOpen({
             </>}
           {actions.some((action) => action.kind === 'new-note') && <span data-testid="quick-hint-new"><kbd>⇧↩</kbd> new note</span>}
           {linking && <span data-testid="quick-linking"><kbd>↩</kbd> insert the link</span>}
-          {!linking && completions.candidates.length === 0 && (
+          {!linking && !inPlaceOutline && onGoToBlock && effectiveMode === 'files' && query.length === 0 && scope.length === 0 && (
+            <span><kbd>#</kbd> outline</span>
+          )}
+          {!linking && !inPlaceOutline && completions.candidates.length === 0 && (
             <span><kbd>tab</kbd> {QUICK_TAB_LABELS[QUICK_TABS[(QUICK_TABS.indexOf(effectiveMode) + 1) % QUICK_TABS.length]].toLowerCase()}</span>
           )}
           {completions.candidates.length > 0 && <span><kbd>tab</kbd> finish this</span>}

@@ -409,4 +409,100 @@ test.describe('diagrams', () => {
       await app.close();
     }
   });
+
+  test('fits oversized diagrams to view by default (settings.diagramFit = true), switches to 1:1 equal typography when turned off, and scales with docZoom', async () => {
+    const md = [
+      '# Scale consistency',
+      '',
+      '```mermaid',
+      'flowchart LR',
+      '  A[Alpha] --> B[Beta]',
+      '```',
+      '',
+      '```mermaid',
+      'flowchart LR',
+      '  N1[Gateway Edge] --> N2[Auth Token Verifier] --> N3[Session Router] --> N4[Sandbox Scheduler] --> N5[Container Runtime] --> N6[Stream Multiplexer] --> N7[Index Worker] --> N8[Object Archive]',
+      '```',
+      '',
+    ].join('\n');
+    const { app, page } = await launch('scale-sync', md);
+    try {
+      await page.setViewportSize({ width: 1080, height: 800 });
+      const diagrams = page.locator('pre.noto-fence[data-lang="mermaid"] .noto-diagram');
+      await expect(diagrams).toHaveCount(2);
+      await expect(diagrams.nth(0)).toHaveAttribute('data-state', 'rendered', { timeout: 20_000 });
+      await expect(diagrams.nth(1)).toHaveAttribute('data-state', 'rendered', { timeout: 20_000 });
+
+      const labelHeight = async (at: number) => {
+        const frame = await (await diagrams.nth(at).locator('iframe').elementHandle())!.contentFrame();
+        return frame!.evaluate(() => {
+          const span = document.querySelector('svg .nodeLabel')!;
+          return span.getBoundingClientRect().height;
+        });
+      };
+
+      // 1. Default (`settings.diagramFit = true`): the wide 8-node diagram automatically fits inside the column
+      // with ZERO horizontal scrollbar (`scrollWidth <= clientWidth`), and `.noto-diagram-actions` auto-collapses (`opacity: 0`) until hovered!
+      await expect(page.locator('html')).toHaveAttribute('data-diagram-fit', 'on');
+      await expect(diagrams.nth(1)).toHaveAttribute('data-fit', 'true');
+      await expect(diagrams.nth(1)).not.toHaveAttribute('data-wide', 'true');
+      const defaultNoScroll = await diagrams.nth(1).locator('.noto-diagram-scroll').evaluate(
+        (el) => el.scrollWidth <= el.clientWidth + 2,
+      );
+      expect(defaultNoScroll).toBe(true);
+      await page.mouse.move(10, 10);
+      await expect(diagrams.nth(1).locator('.noto-diagram-actions')).toHaveCSS('opacity', '0');
+
+      // 2. Flipping `diagramFit: false` in Preferences switches every diagram to 1:1 typography scale:
+      // simple 2-node and wide 8-node diagrams now share the EXACT same label height, and the wide one scrolls!
+      await page.evaluate(async () => {
+        await window.notoSettings.write({ version: 1, requestId: 'fit-off', patch: { diagramFit: false } });
+      });
+      await expect(page.locator('html')).toHaveAttribute('data-diagram-fit', 'off');
+      await expect(diagrams.nth(1)).toHaveAttribute('data-wide', 'true');
+      const simpleH1 = await labelHeight(0);
+      const complexH1 = await labelHeight(1);
+      expect(Math.abs(simpleH1 - complexH1)).toBeLessThanOrEqual(1.5);
+
+      // 3. Zooming in (`text-larger` twice) scales the rendered diagram text up proportionally!
+      await page.evaluate(async () => {
+        await window.notoWorkspace.runMenuCommand({ version: 1, requestId: 'z1', id: 'text-larger' });
+        await window.notoWorkspace.runMenuCommand({ version: 1, requestId: 'z2', id: 'text-larger' });
+      });
+      await expect.poll(() => labelHeight(0)).toBeGreaterThan(simpleH1 * 1.12);
+      await expect.poll(() => labelHeight(1)).toBeGreaterThan(complexH1 * 1.12);
+
+      // 4. Inline `Fit` & `Full view` sit at the bottom-right corner (never overlapping top-right `.noto-fence-tools`),
+      // per-diagram `Fit` toggles fit back on, and `Full view` opens the full-window pan & zoom lightbox!
+      await diagrams.nth(1).hover();
+      await expect(diagrams.nth(1).locator('.noto-diagram-actions')).toHaveCSS('opacity', '1');
+      const nonOverlappingTools = await page.evaluate(() => {
+        const fence = document.querySelectorAll('pre.noto-fence[data-lang="mermaid"]')[1]!;
+        const fenceTools = fence.querySelector('.noto-fence-tools');
+        const diagActions = fence.querySelector('.noto-diagram-actions')!;
+        if (!fenceTools) return true;
+        const t = fenceTools.getBoundingClientRect();
+        const a = diagActions.getBoundingClientRect();
+        return a.top >= t.bottom + 8;
+      });
+      expect(nonOverlappingTools).toBe(true);
+      await diagrams.nth(1).getByTestId('diagram-fit').click();
+      await expect(diagrams.nth(1)).not.toHaveAttribute('data-wide', 'true');
+
+      // Re-hover after the diagram shrunk in height so the pointer is over the resized diagram box.
+      await diagrams.nth(1).hover();
+      await diagrams.nth(1).getByTestId('diagram-expand').click();
+      await expect(page.getByTestId('diagram-lightbox')).toBeVisible();
+      await expect(page.getByTestId('diagram-lightbox')).toHaveAttribute('data-ready', 'true', { timeout: 10_000 });
+      const lightboxFits = await page.evaluate(() => {
+        const canvas = document.querySelector('[data-testid="diagram-lightbox-canvas"]')!.getBoundingClientRect();
+        return canvas.width <= window.innerWidth && canvas.height <= window.innerHeight && canvas.width > 100;
+      });
+      expect(lightboxFits).toBe(true);
+      await page.keyboard.press('Escape');
+      await expect(page.getByTestId('diagram-lightbox')).toHaveCount(0);
+    } finally {
+      await app.close();
+    }
+  });
 });

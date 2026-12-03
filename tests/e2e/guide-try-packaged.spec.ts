@@ -72,6 +72,7 @@ const LEADS: Record<string, (page: Page) => Promise<void>> = {
     expect(box).toEqual({ x: 0, y: 0, width: 1280, height: 800 });
   },
   outline: async (page) => { await expect(page.getByTestId('outline-panel')).toBeVisible(); },
+  'quick-outline': async (page) => { await expect.poll(() => focused(page)).toBe('quick-outline-input'); },
   search: async (page) => { await expect.poll(() => focused(page)).toBe('search-input'); },
   'quick-open': async (page) => { await expect.poll(() => focused(page)).toBe('quick-input'); },
   palette: async (page) => { await expect.poll(() => focused(page)).toBe('palette-input'); },

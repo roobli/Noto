@@ -416,11 +416,25 @@ export function buildMenuTemplate(options: MenuTemplateOptions): MenuItemConstru
   const viewMenu: MenuItemConstructorOptions = {
     label: '&View',
     submenu: [
-      command('Toggle Sidebar', 'CmdOrCtrl+Shift+L', 'toggle-sidebar'),
-      // Typora's Outline key. Shift-Command-O is its Open Quickly on a Mac, which Quick Open answers below.
-      command('Toggle Outline', mac ? 'Control+Command+1' : 'Ctrl+Shift+1', 'toggle-outline'),
-      // No key of its own yet: one is chosen with the rest in the Shortcuts board.
-      command('Note Info', undefined, 'toggle-note-info'),
+      // Symmetric rail and pane chords: Control+1/2/3/0 on macOS (distinct
+      // from Command+1..6 headings) and Alt+1/2/3/0 off macOS, with the
+      // earlier Shift-Command-L and Control-Command-1 chords kept alive.
+      command('Toggle Sidebar', mac ? 'Control+1' : 'Alt+1', 'toggle-sidebar'),
+      {
+        ...command('Toggle Sidebar', 'CmdOrCtrl+Shift+L', 'toggle-sidebar'),
+        id: 'toggle-sidebar-legacy',
+        visible: false,
+        acceleratorWorksWhenHidden: true,
+      },
+      command('Toggle Outline', mac ? 'Control+2' : 'Alt+2', 'toggle-outline'),
+      {
+        ...command('Toggle Outline', mac ? 'Control+Command+1' : 'Ctrl+Shift+1', 'toggle-outline'),
+        id: 'toggle-outline-typora',
+        visible: false,
+        acceleratorWorksWhenHidden: true,
+      },
+      command('Toggle Changes', mac ? 'Control+3' : 'Alt+3', 'toggle-changes'),
+      command('Note Info', mac ? 'Control+0' : 'Alt+0', 'toggle-note-info'),
       {
         // Typora sorts its sidebar the same three ways, each reversible.
         label: 'Sort Files By',
@@ -433,7 +447,7 @@ export function buildMenuTemplate(options: MenuTemplateOptions): MenuItemConstru
       },
       // Every folder but the ones holding the note in front, which is what a
       // reader tidying the tree after a search is tidying towards.
-      command('Collapse Other Folders', undefined, 'tree-collapse-all'),
+      command('Collapse Other Folders', mac ? 'Control+-' : 'Alt+-', 'tree-collapse-all'),
       { type: 'separator' },
       {
         // Typora's own: the stylesheets in a folder, one of them in use.
@@ -558,6 +572,7 @@ export function buildMenuTemplate(options: MenuTemplateOptions): MenuItemConstru
       command('Back', 'CmdOrCtrl+Alt+Left', 'navigate-back'),
       command('Forward', 'CmdOrCtrl+Alt+Right', 'navigate-forward'),
       { type: 'separator' },
+      command('Go to Heading…', mac ? 'Control+O' : 'Ctrl+Shift+O', 'quick-outline'),
       // Not Shift-Command-T, which Reopen Closed File holds: on macOS the
       // first item with a chord takes it, so tags had no key at all.
       command('Browse Tags…', 'CmdOrCtrl+Alt+Shift+T', 'browse-tags'),
