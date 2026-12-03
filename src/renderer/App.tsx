@@ -74,7 +74,6 @@ import { EXPORT_PALETTE_COMMANDS } from '../shared/export/targets';
 import { EMPTY_TRAIL, forget as forgetTrail, record as recordTrail, stepBack, stepForward, type Trail } from './trail';
 import { followedWords, undoneWords } from './relink-words';
 import { wikiCandidates, wikiTargetFor } from './wiki-target';
-import { seedOutboundLinks } from './seed-links';
 import { wikiLinkText } from './editor/noto/wiki-trigger';
 import type { NotoEditor } from './editor/noto/NotoEditor';
 import {
@@ -910,11 +909,6 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
   const putOverlayRailAway = useCallback(() => {
     if (window.matchMedia(RAIL_OVERLAY_MEDIA).matches) setRail((current) => (current.open ? { ...current, open: false } : current));
   }, []);
-  /* Links is opt-in: if the setting is off while that view is showing, leave it. */
-  useEffect(() => {
-    if (settings.railLinks) return;
-    setRail((current) => (current.view === 'links' ? { ...current, view: 'files' } : current));
-  }, [settings.railLinks]);
   const openSettings = useCallback((section: SettingsSection) => {
     setQuickOpen((current) => ({ ...current, open: false }));
     setQuickOutline({ open: false, initialQuery: '', fromQuickOpen: false });
@@ -2503,23 +2497,6 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
     }));
   }, [settings.fileTags]);
 
-  const noteLinks = useCallback(async (target: string) => {
-    const result = await window.notoWorkspace.noteLinks({ version: 1, requestId: rid('note-links'), path: target });
-    return result.ok ? { reply: result.value } : { error: result.error.message };
-  }, []);
-
-  /** Outbound wiki links in the open note — Links-rail fallback for MOC hubs. */
-  const seedLinks = useMemo(() => {
-    const notePath = active?.opened.path ?? null;
-    const root = folder.root;
-    if (notePath === null || root === null || !notePath.startsWith(root)) return [];
-    const fromRelative = notePath.slice(root.length).replace(/^[\\/]+/, '').replace(/\\/g, '/');
-    const markdown = editorRef.current?.getMarkdown()
-      ?? active?.opened.document.text
-      ?? '';
-    return seedOutboundLinks(markdown, fromRelative, fileIndex.entries);
-  }, [active?.opened.path, active?.opened.document.text, active?.document.revisionId, folder.root, fileIndex.entries, editorsReady]);
-
   const searchContent = useCallback(async (query: string, flags: SearchFlags = PLAIN_FLAGS, scope = '') => {
     const result = await window.notoWorkspace.searchContent({
       version: 1, requestId: rid('search-content'), query, scope, ...flags,
@@ -3195,10 +3172,18 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
       case 'toggle-outline':
         toggleRail('outline');
         break;
-      case 'toggle-links':
-        if (!latestSettingsRef.current.railLinks) changeSettings({ railLinks: true });
-        toggleRail('links');
+      case 'toggle-changes': {
+        const changesSnap = pluginSnapshotsRef.current.find((snap) => snap.id === 'dev.lr00rl.noto.changes');
+        if (changesSnap && !changesSnap.desiredEnabled) {
+          void window.notoDesktop.plugins.enable({
+            version: PLUGIN_LIFECYCLE_VERSION,
+            requestId: rid('plugin-enable-changes'),
+            pluginId: 'dev.lr00rl.noto.changes',
+          });
+        }
+        toggleRail('page:dev.lr00rl.noto.changes:changes');
         break;
+      }
       case 'toggle-note-info':
         changeSettings({ infoOpen: !settings.infoOpen });
         break;
@@ -3522,12 +3507,6 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
       {/* Mounted while closed, hidden, so the tree keeps the folder focused on. */}
           <WorkspaceRail
             open={rail.open}
-            links={{
-              currentPath: active?.opened.path ?? null,
-              onLinks: noteLinks,
-              onOpen: (target) => { void openPath(target); putOverlayRailAway(); },
-              seedLinks,
-            }}
             search={{
               onSearch: searchContent,
               onOpenMatch: (...match: Parameters<typeof openMatch>) => { putOverlayRailAway(); return openMatch(...match); },
@@ -3537,7 +3516,6 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
             view={rail.view}
             mac={platform === 'darwin'}
             pages={railPageEntries}
-            showLinks={settings.railLinks}
             onView={(view) => setRail((current) => selectRailTab(current, view))}
             width={appliedRailWidth}
             onResize={(railWidth) => changeSettings({ railWidth: clampRailWidth(railWidth, window.innerWidth) })}

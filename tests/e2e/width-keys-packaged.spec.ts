@@ -5,7 +5,7 @@ import { packagedExecutable, placeCaret } from './packaged-app';
 
 const resultRoot = path.join(process.cwd(), 'test-results', 'width-keys');
 
-const NOTE = '# Title\n\nA paragraph.\n\n- first\n- second\n\nBetween.\n\n1. one\n2. two\n\nAnd.\n\n- [ ] task\n- [ ] subtask\n';
+const NOTE = '# Title\n\nA paragraph.\n\n- first\n- second\n\nBetween.\n\n1. one\n2. two\n\nAnd.\n\n- [ ] task\n- [ ] subtask\n\n```ts\nfunction work() {\n  const a = 1;\n  const b = 2;\n}\n```\n';
 
 async function launch(name: string): Promise<{ app: ElectronApplication; page: Page }> {
   const workspace = path.join(resultRoot, name);
@@ -103,6 +103,63 @@ test.describe('Command and a bracket', () => {
         { id: 'widen', accelerator: 'CmdOrCtrl+]', registered: false },
         { id: 'narrow', accelerator: 'CmdOrCtrl+[', registered: false },
       ]);
+    } finally {
+      await app.close();
+    }
+  });
+
+  test('batch-indents and batch-outdents selected lines inside a code block with Tab and Shift+Tab without losing focus', async () => {
+    const { app, page } = await launch('code-tab');
+    try {
+      const code = page.locator('.ProseMirror pre.noto-fence code.noto-fence-code');
+      await placeCaret(page, code);
+      // Select across `const a = 1;\n  const b = 2;` inside the code block
+      await code.evaluate((el) => {
+        const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        const nodes: Text[] = [];
+        while (walker.nextNode()) nodes.push(walker.currentNode as Text);
+        const full = el.textContent ?? '';
+        const wantStart = full.indexOf('const a');
+        const wantEnd = full.indexOf('2;') + 2;
+        let offset = 0;
+        let startNode: Text = nodes[0]!;
+        let startOff = 0;
+        let endNode: Text = nodes[nodes.length - 1]!;
+        let endOff = 0;
+        for (const n of nodes) {
+          const len = n.nodeValue?.length ?? 0;
+          if (wantStart >= offset && wantStart <= offset + len) {
+            startNode = n;
+            startOff = wantStart - offset;
+          }
+          if (wantEnd >= offset && wantEnd <= offset + len) {
+            endNode = n;
+            endOff = wantEnd - offset;
+          }
+          offset += len;
+        }
+        const range = document.createRange();
+        range.setStart(startNode, startOff);
+        range.setEnd(endNode, endOff);
+        const sel = window.getSelection();
+        sel?.removeAllRanges();
+        sel?.addRange(range);
+      });
+      await page.waitForTimeout(80);
+
+      await page.keyboard.press('Tab');
+      await expect(code).toContainText('    const a = 1;\n    const b = 2;');
+
+      // Selection stays intact across both lines, so a second Tab indents again!
+      await page.keyboard.press('Tab');
+      await expect(code).toContainText('      const a = 1;\n      const b = 2;');
+
+      // Shift+Tab twice brings both lines back to their original 2-space indent while keeping ProseMirror focused.
+      await page.keyboard.press('Shift+Tab');
+      await page.keyboard.press('Shift+Tab');
+      await expect(code).toContainText('  const a = 1;\n  const b = 2;');
+      const focusedInEditor = await page.evaluate(() => Boolean(document.activeElement?.classList.contains('ProseMirror')));
+      expect(focusedInEditor).toBe(true);
     } finally {
       await app.close();
     }

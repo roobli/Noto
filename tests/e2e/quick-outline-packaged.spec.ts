@@ -95,10 +95,15 @@ test('expands # outline in place inside Quick Open with zero window shift, and t
     await expect(page.getByTestId('outline-panel')).toBeVisible();
     await expect(page.getByTestId('outline-spine')).toHaveCount(0);
 
-    // 2. Smart return: toggling Outline a second time returns directly to Files instead of closing the rail.
+    // 2. Smart return: toggling Outline (`⌃2`) or Changes (`⌃3`) a second time returns directly to Files instead of closing the rail.
     await invokeMenu(app, 'toggle-outline');
     await expect(page.getByTestId('file-tree')).toBeVisible();
     await expect(page.getByTestId('outline-spine')).toBeVisible();
+
+    await invokeMenu(app, 'toggle-changes');
+    await expect(page.getByTestId('rail-plugin-view')).toHaveAttribute('data-page', 'dev.lr00rl.noto.changes:changes');
+    await invokeMenu(app, 'toggle-changes');
+    await expect(page.getByTestId('file-tree')).toBeVisible();
 
     // 2b. Zero scroll jitter at rest: scrolling through sections changes the lit tick
     // without shifting any tick's vertical Y coordinate!

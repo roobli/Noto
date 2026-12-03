@@ -56,8 +56,8 @@ const EDITOR_ONLY: Readonly<Record<string, { label: string; group: string; locke
   Delete: { label: 'With whole rows or columns of a table selected, delete them', group: 'In the page', locked: true },
   ArrowDown: { label: 'At the end of a note ending in a quote, list, table or code, make a line below', group: 'In the page', locked: true },
   ArrowUp: { label: 'At the start of a note starting with one, make a line above', group: 'In the page', locked: true },
-  Tab: { label: 'Next table cell, or indent a list item', group: 'In the page', locked: true },
-  'Shift-Tab': { label: 'Previous table cell, or outdent a list item', group: 'In the page', locked: true },
+  Tab: { label: 'Indent code lines, step to next table cell, or indent a list item', group: 'In the page', locked: true },
+  'Shift-Tab': { label: 'Outdent code lines, step to previous table cell, or outdent a list item', group: 'In the page', locked: true },
 };
 
 /** The order groups are shown in: the menu bar's, then what lives outside it. */

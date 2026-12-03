@@ -1,13 +1,13 @@
 /**
  * State transitions for the navigation rail (`Files`, `Outline`, `Search`,
- * `Links`, and plugin pages).
+ * and plugin pages such as `Changes`).
  *
  * Kept pure so unit tests verify every transition directly.
  *
  * The recurring annoyance with a single shared rail was: you have `Files`
- * open, press `⌃2` to glance at `Outline`, and want to go right back to
- * `Files`. Previously, pressing `Outline`'s key a second time closed the
- * entire rail (`open: false`), hiding the file tree too.
+ * open, press `⌃2` to glance at `Outline` (or `⌃3` for `Changes`), and want
+ * to go right back to `Files`. Previously, pressing `Outline`'s key a second
+ * time closed the entire rail (`open: false`), hiding the file tree too.
  *
  * `stepRailToggle` remembers `returnView` when a view switch steps away from
  * a standing tab (`files`):
@@ -15,9 +15,9 @@
  *   `outline` with `returnView: null`; pressing `outline` again closes the
  *   rail back to `open: false`.
  * - If the rail was open on `files`, asking for `outline` (or `search` /
- *   `links`) switches to that view and records `returnView: 'files'`; pressing
- *   that same view's key a second time returns straight to `files` instead of
- *   shutting the rail!
+ *   `page:dev.lr00rl.noto.changes:changes`) switches to that view and records
+ *   `returnView: 'files'`; pressing that same view's key a second time returns
+ *   straight to `files` instead of shutting the rail!
  * - Asking explicitly for `files` while `files` is already showing closes the
  *   rail (`open: false`), so `⌃1` / `⇧⌘L` remains a true toggle for the tree.
  */
@@ -51,7 +51,7 @@ export function stepRailToggle(current: RailState, target: RailView): RailState 
 }
 
 /**
- * `Find in Notes` (`⌃3` / `⇧⌘F`):
+ * `Find in Notes` (`⇧⌘F` / `Ctrl+Shift+F`):
  * - If Search is not currently open in front, open Search (recording
  *   `returnView: 'files'` if coming from `files`).
  * - If Search IS already open, but the user clicked into the note to read a

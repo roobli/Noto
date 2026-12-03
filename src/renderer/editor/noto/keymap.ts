@@ -38,6 +38,7 @@ import {
 import { findWrapping } from 'prosemirror-transform';
 import type { Node as ProseNode, ResolvedPos } from 'prosemirror-model';
 import { moveBlock, moveColumn } from './move-block';
+import { indentInCodeBlock } from './code-indent';
 import { deleteSelectedRowsOrColumns, enterInTable, exitAtEdge, moveCellVertically, tableFromRows, unwrapAtStart } from './block-edges';
 import { openLinkEditor } from './link-plugin';
 import { fenceOnEnter, frontmatterOnEnter, undoSubstitution } from './input-rules';
@@ -612,8 +613,8 @@ export const EDITOR_COMMANDS: Readonly<Record<string, Command>> = {
   'jump-to-selection': jumpToSelection,
   'select-scope': selectStyledScope,
   'insert-comment': insertComment,
-  'indent-more': sinkListItem(nodes.list_item),
-  'indent-less': liftListItem(nodes.list_item),
+  'indent-more': chainCommands(indentInCodeBlock(false), sinkListItem(nodes.list_item)),
+  'indent-less': chainCommands(indentInCodeBlock(true), liftListItem(nodes.list_item)),
   'clear-format': clearFormat,
   'block-alert-note': insertAlert('NOTE'),
   'block-alert-tip': insertAlert('TIP'),
@@ -735,8 +736,8 @@ export function notoBindings({ mac, onWidthStep, taskStamp }: KeymapOptions): Re
     // Typora's Command-Enter: out of a math block anywhere in it; elsewhere a line break.
     [`${mod}-Enter`]: chainCommands(leaveMathBlock('any'), insertHardBreak),
 
-    Tab: chainCommands(nextCellOrRow, sinkListItem(nodes.list_item)),
-    'Shift-Tab': chainCommands(goToNextCell(-1), liftListItem(nodes.list_item)),
+    Tab: chainCommands(indentInCodeBlock(false), nextCellOrRow, sinkListItem(nodes.list_item)),
+    'Shift-Tab': chainCommands(indentInCodeBlock(true), goToNextCell(-1), liftListItem(nodes.list_item)),
     // Typora's own: one key moves a line of code, a table row, or the block
     // itself, depending on what the caret is in. Columns get their own.
     'Alt-ArrowUp': moveBlock(true),

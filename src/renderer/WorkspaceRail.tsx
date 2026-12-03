@@ -1,18 +1,17 @@
 /**
  * The navigation rail.
  *
- * One region holding Files and Outline by default, with Links opt-in. Files and
- * Outline used to open as separate columns, so asking for both spent 470 pixels
- * of a 1280 pixel window on navigation and pushed the document twice. They
- * answer the same question, "where do I go next", so they share one region and
- * take turns. Links (graph / related) stays off the default path until Settings
- * turns it on.
+ * One region holding Files and Outline, plus icon toggles for Changes,
+ * plugin pages, and Search. Files and Outline used to open as separate
+ * columns, so asking for both spent 470 pixels of a 1280 pixel window on
+ * navigation and pushed the document twice. They answer the same question,
+ * "where do I go next", so they share one region and take turns; note links
+ * and related context live in Note Info (`⌃0`) on the right.
  *
  * The rail owns the region and its header; the tree and the outline own only
  * their bodies.
  */
 
-import { RailLinks, type RailLinksProps } from './RailLinks';
 import { RailSearch, type RailSearchProps } from './RailSearch';
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { FileTree, type FileTreeProps } from './FileTree';
@@ -22,7 +21,7 @@ import { sizeTreeGuides } from './tree-guides';
 import type { RailPageEntry } from './plugins/slots';
 
 /** A built-in view, or a page a plugin put in the rail, by its key. */
-export type RailView = 'files' | 'outline' | 'links' | 'search' | `page:${string}`;
+export type RailView = 'files' | 'outline' | 'search' | `page:${string}`;
 
 /**
  * A page a plugin put in the rail. The rail gives it an element and its host
@@ -57,8 +56,6 @@ function windowWidth(): number {
 export interface WorkspaceRailProps {
   readonly view: RailView;
   readonly onView: (view: RailView) => void;
-  /** When false, the Links tab (graph / MOC / related) is not drawn. */
-  readonly showLinks: boolean;
   /**
    * Whether the rail is open. A closed rail stays mounted, hidden, so the
    * file tree keeps the folder focused on, the folders open and its place;
@@ -78,8 +75,6 @@ export interface WorkspaceRailProps {
   readonly onCollapseTree: () => void;
   /** The search view's own wiring; the rail only shows it. */
   readonly search: RailSearchProps;
-  /** The links view's wiring, the same way. */
-  readonly links: RailLinksProps;
   /**Platform hint for chord tooltips. */
   readonly mac?: boolean;
   /** Pages plugins have put in the rail, each a toggle beside search. */
@@ -196,19 +191,18 @@ function OutlineLevel({ nodes, root, onGoToBlock, current, folded, onFold }: {
  * Measuring would mean a layout read on every switch and a frame at the wrong
  * position on the first one.
  */
-const INDICATOR: Record<'files' | 'outline' | 'links', { left: string; width: string }> = {
+const INDICATOR: Record<'files' | 'outline', { left: string; width: string }> = {
   // Measured against the drawn labels: where each starts, and its width
   // less the letter-spacing that trails the last glyph.
   files: { left: '0px', width: '31px' },
   outline: { left: '48px', width: '51px' },
-  links: { left: '116px', width: '34px' },
 };
 /** No rule under any label while search or a plugin's page has the rail: its toggle shows it instead. */
 const NO_RULE = { left: '0px', width: '0px' };
-const ruleFor = (view: RailView) => (view === 'files' || view === 'outline' || view === 'links' ? INDICATOR[view] : NO_RULE);
+const ruleFor = (view: RailView) => (view === 'files' || view === 'outline' ? INDICATOR[view] : NO_RULE);
 
 export function WorkspaceRail({
-  view, onView, showLinks, open = true, width, onResize, outline, onGoToBlock, currentHeading, tree, onCollapseTree, search, links, mac = true, pages = [],
+  view, onView, open = true, width, onResize, outline, onGoToBlock, currentHeading, tree, onCollapseTree, search, mac = true, pages = [],
 }: WorkspaceRailProps) {
   const page = open && view.startsWith('page:') ? pages.find((entry) => `page:${entry.key}` === view) ?? null : null;
   // The file tree is in front for its own tab, and for a plugin page that has gone.
@@ -336,7 +330,7 @@ export function WorkspaceRail({
           aria-label="Rail view"
           onKeyDown={(event) => {
             if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
-            const order: RailView[] = showLinks ? ['files', 'outline', 'links'] : ['files', 'outline'];
+            const order: RailView[] = ['files', 'outline'];
             const at = order.indexOf(view);
             if (at < 0) return;
             event.preventDefault();
@@ -347,16 +341,14 @@ export function WorkspaceRail({
         >
           <Tab id="files" current={view} onSelect={onView} testId="rail-files" title={mac ? 'Files (⌃1)' : 'Files (Alt+1)'}>Files</Tab>
           <Tab id="outline" current={view} onSelect={onView} testId="outline-toggle" title={mac ? 'Outline (⌃2)' : 'Outline (Alt+2)'}>Outline</Tab>
-          {showLinks && (
-            <Tab id="links" current={view} onSelect={onView} testId="links-toggle" title={mac ? 'Links (⌃4)' : 'Links (Alt+4)'}>Links</Tab>
-          )}
         </div>
         {/* In the head rather than on the folder's row, because the row
             scrolls away with the tree, and a tree long enough to need tidying
             is one that has been scrolled. */}
         {view === 'files' && tree.root !== null && (
           <button type="button" data-testid="rail-collapse" className="icon-button rail-collapse"
-            aria-label="Collapse other folders" title="Collapse other folders"
+            aria-label="Collapse other folders"
+            title={mac ? 'Collapse other folders (⌃-)' : 'Collapse other folders (Alt+-)'}
             onClick={onCollapseTree}>
             <svg viewBox="0 0 16 16" aria-hidden="true">
               <path d="m5 3 3 3 3-3M5 13l3-3 3 3" />
@@ -368,11 +360,12 @@ export function WorkspaceRail({
         {pages.map((entry) => {
           const key = `page:${entry.key}` as const;
           const on = view === key;
+          const chord = entry.key === 'dev.lr00rl.noto.changes:changes' ? (mac ? ' (⌃3)' : ' (Alt+3)') : '';
           return (
             <button key={entry.key} type="button" data-testid="rail-page-toggle" data-page={entry.key}
               className={on ? 'icon-button rail-page is-on' : 'icon-button rail-page'}
               aria-label={entry.badge ? `${entry.page.title}, ${entry.badge}` : entry.page.title}
-              aria-pressed={on} title={entry.page.title}
+              aria-pressed={on} title={`${entry.page.title}${chord}`}
               onClick={() => onView(on ? 'files' : key)}>
               <svg viewBox="0 0 16 16" aria-hidden="true"><path d={entry.page.icon} /></svg>
               {entry.badge && <span className="rail-page-badge" data-testid="rail-page-badge" aria-hidden="true">{entry.badge}</span>}
@@ -381,7 +374,7 @@ export function WorkspaceRail({
         })}
         <button type="button" data-testid="rail-search"
           className={view === 'search' ? 'icon-button rail-search is-on' : 'icon-button rail-search'}
-          aria-label="Search in notes" aria-pressed={view === 'search'} title={mac ? 'Search in notes (⌃3 · ⇧⌘F)' : 'Search in notes (Alt+3 · Ctrl+Shift+F)'}
+          aria-label="Search in notes" aria-pressed={view === 'search'} title={mac ? 'Search in notes (⇧⌘F)' : 'Search in notes (Ctrl+Shift+F)'}
           onMouseDown={(event) => {
             // Search field is focused while this is on. Without preventDefault
             // the input blurs first; on ubuntu CI that could drop the click so
@@ -407,11 +400,6 @@ export function WorkspaceRail({
         hidden={!filesShown}>
         <FileTree {...tree} shown={filesShown} />
       </div>
-      {open && showLinks && view === 'links' && (
-        <div className="rail-view" id="rail-view-links" role="tabpanel" aria-labelledby="rail-tab-links">
-          <RailLinks {...links} />
-        </div>
-      )}
       {open && view === 'search' && (
         <div className="rail-view" id="rail-view-search">
           <RailSearch {...search} />

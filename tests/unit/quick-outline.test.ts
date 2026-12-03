@@ -23,14 +23,14 @@ describe('stepRailToggle, stepSearchRail & selectRailTab', () => {
     expect(back).toEqual({ open: true, view: 'files', returnView: null });
   });
 
-  it('preserves returnView across non-Files switches and clears it when Files is chosen directly', () => {
+  it('preserves returnView across non-Files switches (including plugin pages like Changes) and clears it when Files is chosen directly', () => {
     const onFiles = { open: true, view: 'files' as const, returnView: null };
     const onOutline = stepRailToggle(onFiles, 'outline');
-    const onSearch = stepRailToggle(onOutline, 'search');
-    expect(onSearch).toEqual({ open: true, view: 'search', returnView: 'files' });
+    const onChanges = stepRailToggle(onOutline, 'page:dev.lr00rl.noto.changes:changes');
+    expect(onChanges).toEqual({ open: true, view: 'page:dev.lr00rl.noto.changes:changes', returnView: 'files' });
 
-    // Pressing ⌃3 again returns to Files
-    expect(stepRailToggle(onSearch, 'search')).toEqual({ open: true, view: 'files', returnView: null });
+    // Pressing ⌃3 again returns straight to Files!
+    expect(stepRailToggle(onChanges, 'page:dev.lr00rl.noto.changes:changes')).toEqual({ open: true, view: 'files', returnView: null });
 
     // Or pressing ⌃1 directly goes to Files with returnView cleared, and ⌃1 again closes the rail
     const directFiles = stepRailToggle(onOutline, 'files');

@@ -1036,13 +1036,6 @@ export function Settings({
                   testId="setting-sidebar-launch"
                 />
                 <Switch
-                  label="Links in the rail"
-                  hint="Backlinks, outbound links, and related notes from the vault graph. Off until you want a linked vault, not a writing surface."
-                  checked={settings.railLinks}
-                  onChange={(value) => onChange({ railLinks: value })}
-                  testId="setting-rail-links"
-                />
-                <Switch
                   label="Keep the window on top"
                   hint="Above every other window, for writing beside something you are reading from."
                   checked={settings.alwaysOnTop}

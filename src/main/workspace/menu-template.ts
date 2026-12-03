@@ -273,12 +273,6 @@ export function buildMenuTemplate(options: MenuTemplateOptions): MenuItemConstru
       command('Find and Replace…', 'CmdOrCtrl+Alt+F', 'find-replace'),
       // The name every editor gives this, so nobody has to look for it.
       command('Find in Notes…', 'CmdOrCtrl+Shift+F', 'search-content'),
-      {
-        ...command('Find in Notes…', mac ? 'Control+3' : 'Alt+3', 'search-content'),
-        id: 'search-content-rail',
-        visible: false,
-        acceleratorWorksWhenHidden: true,
-      },
       // Command and K belongs to the hyperlink, in Typora and in every editor
       // that has both. The palette takes the other near universal chord.
       command('Command Palette…', 'CmdOrCtrl+Shift+P', 'command-palette'),
@@ -422,8 +416,8 @@ export function buildMenuTemplate(options: MenuTemplateOptions): MenuItemConstru
   const viewMenu: MenuItemConstructorOptions = {
     label: '&View',
     submenu: [
-      // Symmetric rail and pane chords: Control+1/2/3/4/0 on macOS (distinct
-      // from Command+1..6 headings) and Alt+1/2/3/4/0 off macOS, with the
+      // Symmetric rail and pane chords: Control+1/2/3/0 on macOS (distinct
+      // from Command+1..6 headings) and Alt+1/2/3/0 off macOS, with the
       // earlier Shift-Command-L and Control-Command-1 chords kept alive.
       command('Toggle Sidebar', mac ? 'Control+1' : 'Alt+1', 'toggle-sidebar'),
       {
@@ -439,7 +433,7 @@ export function buildMenuTemplate(options: MenuTemplateOptions): MenuItemConstru
         visible: false,
         acceleratorWorksWhenHidden: true,
       },
-      command('Toggle Links', mac ? 'Control+4' : 'Alt+4', 'toggle-links'),
+      command('Toggle Changes', mac ? 'Control+3' : 'Alt+3', 'toggle-changes'),
       command('Note Info', mac ? 'Control+0' : 'Alt+0', 'toggle-note-info'),
       {
         // Typora sorts its sidebar the same three ways, each reversible.
@@ -453,7 +447,7 @@ export function buildMenuTemplate(options: MenuTemplateOptions): MenuItemConstru
       },
       // Every folder but the ones holding the note in front, which is what a
       // reader tidying the tree after a search is tidying towards.
-      command('Collapse Other Folders', undefined, 'tree-collapse-all'),
+      command('Collapse Other Folders', mac ? 'Control+-' : 'Alt+-', 'tree-collapse-all'),
       { type: 'separator' },
       {
         // Typora's own: the stylesheets in a folder, one of them in use.

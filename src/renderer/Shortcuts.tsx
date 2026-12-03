@@ -5,7 +5,7 @@
  * reader who does not know a feature exists has no reason to open the menu
  * it lives on. Typora answers this with a reference under Help, and this is
  * the same idea for the things that are Noto's own as well as the ones it
- * borrows: the rail's views, the vault search, the opt-in graph Links view, PicGo, the
+ * borrows: the rail's views, the vault search, Note Info on the right, PicGo, the
  * generated index blocks, the way pictures are resized.
  *
  * The list is written here rather than derived from the menu, because a
@@ -69,13 +69,14 @@ export function shortcutGroups(mac: boolean): Group[] {
         { keys: ['type:', 'scope:'], what: 'Say what to search and where, in the box: type:content, scope:works/jobs. Tab finishes them.' },
         { keys: [mod('[', mac), mod(']', mac)], what: 'Narrow or widen Quick Open, this guide, Browse Tags and the command palette, in four steps of the window. One width for all four, remembered.', since: 8 },
         { keys: ['[['], what: 'Typing two brackets asks which note you mean, and writes the link where they are.' },
-        { keys: [mac ? '⌃3' : 'Alt 3', shift(mac) + mod('F', mac)], what: 'Search the whole vault from the rail, and keep the results while you read.', tryIt: 'search' },
+        { keys: [shift(mac) + mod('F', mac)], what: 'Search the whole vault from the rail, and keep the results while you read.', tryIt: 'search' },
         { keys: [alt(mac) + mod('←', mac), alt(mac) + mod('→', mac)], what: 'Back and forward along the notes you have read.' },
         { keys: [mac ? '⌃1' : 'Alt 1', shift(mac) + mod('L', mac)], what: 'Show the file tree, or hide the rail when Files is already in front.', since: 11 },
         { keys: [mac ? '⌃2' : 'Alt 2', mac ? '⌃⌘1' : 'Ctrl Shift 1'], what: 'The outline in the rail. If you came from Files, pressing the key a second time steps back to Files instead of closing the rail.', since: 11, tryIt: 'outline' },
+        { keys: [mac ? '⌃3' : 'Alt 3'], what: "The rail's Changes view: every note that differs from the last git commit as a short tree, and pressing the key again steps right back to Files.", needs: 'The folder is in git.', since: 11, tryIt: 'changes' },
+        { keys: [mac ? '⌃-' : 'Alt -'], what: 'Collapse every other folder in the tree at once, keeping only the branch that holds the current note open and scrolled into view.', since: 11 },
         { keys: [mac ? '⌃O' : 'Ctrl Shift O', '#'], what: 'Go to Heading over the page, or type # in Quick Open: lands on the current section and filters headings without touching the file tree.', since: 11, tryIt: 'quick-outline' },
-        { keys: [mac ? '⌃4' : 'Alt 4'], what: "The rail's Links view: what links here, what this links to, and what the vault's graph thinks is near.", since: 11 },
-        { keys: [mac ? '⌃0' : 'Alt 0'], what: 'Show or hide Note Info on the right.', since: 11, tryIt: 'note-info' },
+        { keys: [mac ? '⌃0' : 'Alt 0'], what: 'Show or hide Note Info on the right (History, Properties, Related, Activity).', since: 11, tryIt: 'note-info' },
         { keys: [alt(mac) + shift(mac) + mod('T', mac)], what: 'Browse tags, most used first, with the notes of the tag under the cursor beside them. Right goes to the notes, Enter opens one.', since: 7 },
       ],
     },
@@ -88,7 +89,7 @@ export function shortcutGroups(mac: boolean): Group[] {
         { keys: [shift(mac) + mod('V', mac)], what: 'Paste the text alone, read as markdown.' },
         { keys: ['⌫'], what: 'Straight after a smart quote, dash or ellipsis is put in, Backspace gives back what you typed. Settings → Markdown turns each one off.', since: 5 },
         { keys: [alt(mac) + '↑', alt(mac) + '↓'], what: 'Move the block, the list item, or the table row.' },
-        { keys: ['Tab', shift(mac) + 'Tab'], what: 'Indent or outdent a list item, numbered, bulleted or a task. In a table they step between cells.', since: 10 },
+        { keys: ['Tab', shift(mac) + 'Tab'], what: 'Indent or outdent selected lines in a code block (keeping the block\'s own 2-space, 4-space or tab step), indent or outdent a list item, or step between table cells.', since: 11 },
         { keys: [mod('[', mac), mod(']', mac)], what: 'Make the page narrower or wider, wherever the caret is, a list included.', since: 10 },
         { keys: ['$8,000 - $50,000'], what: 'Prices stay text and $x$ is maths: one dollar opens maths only before a non-space and closes it only after one, as in Pandoc.', since: 6 },
         { keys: ['Right-click'], what: 'Format, Paragraph and Insert, with Copy as Markdown over a selection, as the menu bar has them.', since: 6 },
