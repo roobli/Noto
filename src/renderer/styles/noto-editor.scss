@@ -4109,9 +4109,39 @@
     clear: right;
     width: var(--sidenote-width, 12.5rem);
     margin: 0.15em -14.5rem 0.6em 1.2em;
+    /* Moved down only when a note above it, out of flow, would overlap it
+       (`stackNotes` in sidenote-plugin.ts). */
+    margin-top: calc(0.15em + var(--sidenote-nudge, 0px));
     border-left: 2px solid var(--hairline);
     padding-left: 0.65em;
     background: transparent;
+  }
+  /* A note in a table cell. The cell scrolls sideways inside the table's own
+     scroller, so a float pushed past the cell's edge widened that scroller
+     and stood at the table's far end, in the column, rather than in the
+     page's gutter. Taken out of flow and held by the table's frame, which
+     sits outside the scroller, it stands in the same gutter as every other
+     note, level with its line, and the scroller neither clips it nor grows
+     for it. That needs the cell itself not to hold it: `prosemirror-tables`
+     makes every cell relative, and a sticky first column makes its cells
+     sticky, so a cell with a note gives that up, a first column with one
+     gives it up as a whole, and the tint of a selected cell moves from an
+     overlay to the cell's own ground. */
+  .noto-editor-host.noto-has-sidenotes .ProseMirror .noto-table-frame .noto-sidenote {
+    position: absolute;
+    float: none;
+    left: auto;
+    right: calc(-1 * var(--sidenote-reserve, 14.5rem));
+    margin: 0;
+    margin-top: calc(0.15em + var(--sidenote-nudge, 0px));
+  }
+  .noto-editor-host.noto-has-sidenotes .ProseMirror .noto-table-frame :is(td, th):has(.noto-sidenote),
+  .noto-editor-host.noto-has-sidenotes .ProseMirror .noto-table-frame[data-sticky]:has(:is(td, th):first-child .noto-sidenote) :is(td, th):first-child {
+    position: static;
+  }
+  .noto-editor-host.noto-has-sidenotes .ProseMirror .noto-table-frame .selectedCell:has(.noto-sidenote) {
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
+    &::after { content: none; }
   }
   .noto-editor-host.noto-has-sidenotes .ProseMirror .noto-sidenote.is-active,
   .noto-editor-host.noto-has-sidenotes .ProseMirror .noto-sidenote.is-linked,

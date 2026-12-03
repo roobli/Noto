@@ -461,6 +461,36 @@ function linkOnHover(view: EditorView): () => void {
   };
 }
 
+/** The least room between one margin note and the next, in pixels. */
+const NOTE_GAP = 6;
+
+/**
+ * Margin notes kept from overlapping. A note in a paragraph is a float, and
+ * floats clear one another; a note in a table cell is placed out of flow (see
+ * the stylesheet), which clears nothing, so two in neighbouring rows, or one
+ * in the last row and the next paragraph's, could land on each other. Each
+ * note in the margin is moved down, by `--sidenote-nudge`, just far enough
+ * to sit below the one before it. A note that already clears needs no move,
+ * so a document whose notes are all in paragraphs is left as it was. Notes
+ * drawn inline in a narrow window are not in the margin and are passed over.
+ */
+export function stackNotes(root: HTMLElement): void {
+  let bottom = Number.NEGATIVE_INFINITY;
+  for (const note of root.querySelectorAll<HTMLElement>('.noto-sidenote')) {
+    const style = getComputedStyle(note);
+    if (style.position !== 'absolute' && style.float === 'none') continue;
+    const current = Number.parseFloat(note.style.getPropertyValue('--sidenote-nudge')) || 0;
+    const box = note.getBoundingClientRect();
+    const natural = box.top - current;
+    const nudge = Math.max(0, Math.ceil(bottom + NOTE_GAP - natural));
+    if (nudge !== current) {
+      if (nudge === 0) note.style.removeProperty('--sidenote-nudge');
+      else note.style.setProperty('--sidenote-nudge', `${nudge}px`);
+    }
+    bottom = natural + nudge + box.height;
+  }
+}
+
 /**
  * One per editor, put there by the Sidenotes plugin while it is switched on.
  * Off, the plugin is not in the editor at all and the tags stay as source.
@@ -511,25 +541,47 @@ export function sidenotePlugin(): Plugin<SidenoteState> {
     },
     view(editorView) {
       let known: boolean | null = null;
+      let laidOut: { doc: ProseNode; composer: OpenComposer | null } | null = null;
+      let frame = 0;
+      // Once a frame at most, after the editor has drawn, and only while there are notes.
+      const stackSoon = () => {
+        if (frame !== 0 || !known) return;
+        frame = requestAnimationFrame(() => {
+          frame = 0;
+          if (known) stackNotes(editorView.dom);
+        });
+      };
       const sync = (view: EditorView) => {
         const host = view.dom.closest('.noto-editor-host') ?? view.dom;
         // From the state already computed: no walk of the document per keystroke.
         const value = sidenoteKey.getState(view.state);
         const has = !!value && (value.ranges.length > 0 || value.composer !== null);
-        if (has === known) return;
-        known = has;
-        host.classList.toggle('noto-has-sidenotes', has);
+        if (has !== known) {
+          known = has;
+          host.classList.toggle('noto-has-sidenotes', has);
+        }
+        // A move of the caret changes nothing in the margin; an edit or a card can.
+        if (has && (laidOut?.doc !== view.state.doc || laidOut.composer !== value!.composer)) {
+          laidOut = { doc: view.state.doc, composer: value!.composer };
+          stackSoon();
+        }
       };
       // Once now as well: `update` first runs on the first transaction, so a
       // note just opened set its notes inline until something was pressed.
       sync(editorView);
       const unlink = linkOnHover(editorView);
+      // A wider or narrower page, a new text size, or a table settling its
+      // columns moves every line, and the notes with them.
+      const resized = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(stackSoon);
+      resized?.observe(editorView.dom);
       return {
         update: sync,
         // Switched off, the plugin leaves the editor: the gutter it reserved
         // goes with it.
         destroy() {
           unlink();
+          resized?.disconnect();
+          if (frame !== 0) cancelAnimationFrame(frame);
           (editorView.dom.closest('.noto-editor-host') ?? editorView.dom).classList.remove('noto-has-sidenotes');
         },
       };
