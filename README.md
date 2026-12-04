@@ -404,6 +404,17 @@ development server, because the things most likely to break in an Electron app
 are exactly the things a development server does not exercise: the preload
 bridge, the fuses, what is inside the asar, and the application menu.
 
+On your own machine, run what a change touches: `pnpm typecheck`, the unit
+files for the code you changed (`pnpm exec vitest run tests/unit/<file>`), and
+the packaged specs for the feature (`pnpm package:e2e`, then
+`pnpm exec playwright test tests/e2e/<spec>`). Packaging takes about five
+seconds. The whole packaged suite is the slow part: each test launches the app,
+so the full run holds a core and up to a gigabyte of memory for several
+minutes. Leave that sweep to CI, which runs it on macOS, Windows and Linux for
+every pull request; a draft pull request is enough to start it. The unit suite
+uses a quarter of the cores outside CI (`vitest.config.mts`), which finishes
+within a few seconds of using all of them.
+
 ## How it is put together
 
 The main process owns the file: reading, block records, saving, recovery, the
