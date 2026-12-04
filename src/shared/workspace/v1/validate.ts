@@ -79,6 +79,9 @@ import {
   WorkspaceNotesByTagReplyV1,
   WorkspaceTagNoteV1,
   WorkspaceRemoteEventV1,
+  WorkspaceSwipeAnswerV1,
+  WorkspaceSwipeEventV1,
+  WorkspaceSwipeQueryV1,
   WorkspaceDirtyEventV1,
   WorkspaceUnsavedEventV1,
   WorkspaceTextRequestV1,
@@ -935,6 +938,25 @@ export function isWorkspaceRemoteEventV1(value: unknown): value is WorkspaceRemo
   return record(value) && exact(value, ['version', 'listening', 'port']) && value.version === 1
     && typeof value.listening === 'boolean'
     && (value.port === null || (typeof value.port === 'number' && Number.isSafeInteger(value.port)));
+}
+
+const swipeSerial = (value: unknown): boolean => typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
+const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
+
+export function isWorkspaceSwipeQueryV1(value: unknown): value is WorkspaceSwipeQueryV1 {
+  return record(value) && exact(value, ['version', 'serial', 'x', 'y']) && value.version === 1
+    && swipeSerial(value.serial) && finite(value.x) && finite(value.y);
+}
+
+export function isWorkspaceSwipeAnswerV1(value: unknown): value is WorkspaceSwipeAnswerV1 {
+  return record(value) && exact(value, ['version', 'serial', 'back', 'forward']) && value.version === 1
+    && swipeSerial(value.serial) && typeof value.back === 'boolean' && typeof value.forward === 'boolean';
+}
+
+export function isWorkspaceSwipeEventV1(value: unknown): value is WorkspaceSwipeEventV1 {
+  return record(value) && exact(value, ['version', 'phase', 'amount', 'complete']) && value.version === 1
+    && (value.phase === 'began' || value.phase === 'changed' || value.phase === 'ended' || value.phase === 'cancelled')
+    && finite(value.amount) && Math.abs(value.amount) <= 1 && typeof value.complete === 'boolean';
 }
 
 export function isWorkspacePasteEventV1(value: unknown): value is WorkspacePasteEventV1 {

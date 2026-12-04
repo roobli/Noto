@@ -9,7 +9,7 @@
  * thing, a way to jump; this is a way to read through.
  */
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { WorkspaceContentMatchV1 } from '../shared/workspace/v1/contracts';
 import { PLAIN_FLAGS, type SearchFlags } from '../shared/search/pattern';
 import { isComposing } from './ime';
@@ -44,7 +44,8 @@ export function RailSearch({ onSearch, onOpenMatch, currentPath, onClose }: Rail
   const inputRef = useRef<HTMLInputElement>(null);
   const latest = useRef(0);
 
-  useEffect(() => { inputRef.current?.focus(); }, []);
+  // Before the first paint, so no key typed as it appears goes to the note.
+  useLayoutEffect(() => { inputRef.current?.focus(); }, []);
 
   useEffect(() => {
     const trimmed = query.trim();

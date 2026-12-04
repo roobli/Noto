@@ -164,7 +164,7 @@ class CaretLayer {
     // browser cannot say: both sides are one place in its selection.
     const boundary = markBoundaryKey.getState(view.state);
     if (boundary && boundary.at === selection.head) {
-      const widget = view.dom.querySelector<HTMLElement>(`.noto-syntax[data-edge='${boundary.edge}']`);
+      const widget = view.dom.querySelector<HTMLElement>(`.noto-syntax[data-edge='${boundary.edge}'][data-at='${boundary.at}']`);
       const box = widget?.getBoundingClientRect();
       if (box && box.width > 0) {
         const before = (boundary.edge === 'open') === (boundary.side === 'outside');

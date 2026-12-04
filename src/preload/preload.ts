@@ -116,6 +116,9 @@ import type {
   WorkspaceMenuEventV1,
   WorkspacePasteEventV1,
   WorkspaceRemoteEventV1,
+  WorkspaceSwipeAnswerV1,
+  WorkspaceSwipeEventV1,
+  WorkspaceSwipeQueryV1,
   WorkspaceDirtyEventV1,
   WorkspaceUnsavedEventV1,
   WorkspaceTextRequestV1,
@@ -197,6 +200,9 @@ import {
   isWorkspaceMenuEventV1,
   isWorkspacePasteEventV1,
   isWorkspaceRemoteEventV1,
+  isWorkspaceSwipeAnswerV1,
+  isWorkspaceSwipeEventV1,
+  isWorkspaceSwipeQueryV1,
   isWorkspaceDirtyEventV1,
   isWorkspaceUnsavedEventV1,
   isWorkspaceTextRequestV1,
@@ -567,6 +573,13 @@ const workspaceApi: NotoWorkspaceApiV1 = Object.freeze({
     subscribe(WORKSPACE_CHANNELS.pasteText, isWorkspacePasteEventV1, listener),
   onRemoteChanged: (listener: (event: WorkspaceRemoteEventV1) => void) =>
     subscribe(WORKSPACE_CHANNELS.remoteChanged, isWorkspaceRemoteEventV1, listener),
+  onSwipeQuery: (listener: (event: WorkspaceSwipeQueryV1) => void) =>
+    subscribe(WORKSPACE_CHANNELS.swipeQuery, isWorkspaceSwipeQueryV1, listener),
+  answerSwipe: (event: WorkspaceSwipeAnswerV1) => {
+    if (isWorkspaceSwipeAnswerV1(event)) ipcRenderer.send(WORKSPACE_CHANNELS.swipeAnswer, event);
+  },
+  onSwipe: (listener: (event: WorkspaceSwipeEventV1) => void) =>
+    subscribe(WORKSPACE_CHANNELS.swipe, isWorkspaceSwipeEventV1, listener),
   reportDirty: (event: WorkspaceDirtyEventV1) => {
     if (isWorkspaceDirtyEventV1(event)) ipcRenderer.send(WORKSPACE_CHANNELS.dirtyChanged, event);
   },

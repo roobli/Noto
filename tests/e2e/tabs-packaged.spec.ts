@@ -121,10 +121,9 @@ test.describe('tabs', () => {
       await page.keyboard.type('X');
 
       const betaChip = page.getByTestId('recent-chip').filter({ hasText: 'beta' });
-      await expect(betaChip.locator('.recent-dot')).toBeVisible();
+      await expect(betaChip).toHaveAttribute('data-dirty', 'true');
       // The untouched document is not marked.
-      await expect(page.getByTestId('recent-chip').filter({ hasText: 'alpha' })
-        .locator('.recent-dot')).toHaveCount(0);
+      await expect(page.getByTestId('recent-chip').filter({ hasText: 'alpha' })).not.toHaveAttribute('data-dirty', 'true');
     } finally {
       await app.close();
     }

@@ -22,12 +22,19 @@ export interface Trail {
 
 export const EMPTY_TRAIL: Trail = Object.freeze({ back: [], forward: [], current: null });
 
-/** A note came to the front by the reader's own hand. */
+/**
+ * A note came to the front by the reader's own hand.
+ *
+ * Each note is on the trail once, where it was last read: the strip along the
+ * bottom draws the trail as a row of marks, and a note drawn twice would be
+ * two places that are one. Opening the note just ahead is a step forward.
+ */
 export function record(trail: Trail, path: string): Trail {
   if (path === trail.current) return trail;
-  const back = trail.current === null
-    ? trail.back
-    : [...trail.back, trail.current].slice(-TRAIL_CAP);
+  if (trail.forward[0] === path) return stepForward(trail)!.trail;
+  const back = (trail.current === null ? trail.back : [...trail.back, trail.current])
+    .filter((entry) => entry !== path)
+    .slice(-TRAIL_CAP);
   return { back, forward: [], current: path };
 }
 
@@ -43,6 +50,33 @@ export function stepForward(trail: Trail): { trail: Trail; target: string } | nu
   if (target === undefined) return null;
   const back = trail.current === null ? trail.back : [...trail.back, trail.current].slice(-TRAIL_CAP);
   return { target, trail: { back, forward: trail.forward.slice(1), current: target } };
+}
+
+/**
+ * Several steps at once: negative is back. Each is an ordinary step, so the
+ * notes passed over move to the other side exactly as stepping would.
+ */
+export function jump(trail: Trail, offset: number): { trail: Trail; target: string } | null {
+  if (!Number.isInteger(offset) || offset === 0) return null;
+  let walked = trail;
+  let target: string | null = null;
+  for (let count = 0; count < Math.abs(offset); count += 1) {
+    const step = offset < 0 ? stepBack(walked) : stepForward(walked);
+    if (!step) return null;
+    walked = step.trail;
+    target = step.target;
+  }
+  return target === null ? null : { trail: walked, target };
+}
+
+/** Each note on the trail with how far it is from the one in front: negative behind, positive ahead. */
+export function trailMarks(trail: Trail): { readonly path: string; readonly offset: number }[] {
+  if (trail.current === null) return [];
+  return [
+    ...trail.back.map((path, index) => ({ path, offset: index - trail.back.length })),
+    { path: trail.current, offset: 0 },
+    ...trail.forward.map((path, index) => ({ path, offset: index + 1 })),
+  ];
 }
 
 /** A note that no longer exists is not somewhere to go back to. */

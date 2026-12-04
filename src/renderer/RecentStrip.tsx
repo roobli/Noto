@@ -1,76 +1,77 @@
 /**
- * The last few documents, along the bottom.
+ * The trail, along the bottom, as marks rather than names.
  *
- * This replaces the tab bar. Tabs were a row of chrome across the top of every
- * screen, they were the loudest thing in the window, and they were being asked
- * to do a job nobody wanted them to do: managing a set of open documents. What
- * is actually wanted is a way back to the note you were just in.
+ * This replaced the tab bar, and then a row of note names in the order they
+ * were last used. That row reordered itself on every switch: the note pressed
+ * jumped to the front and the rest shifted, so nothing stayed where the eye
+ * had left it, and the note in front repeated the title bar.
  *
- * So it keeps four, it sits in the status bar where a hint belongs, and it has
- * no close buttons, no drag, no overflow menu and no order to maintain. The
- * documents themselves are still open behind it, and closing one is still
- * `Cmd+W`; this is a signpost, not a manager.
- *
- * Four because it is the number you can take in without reading. Past that it
- * becomes a list, and a list of documents is the file tree, which is already
- * two feet to the left.
+ * It now draws the trail the title bar's arrows, Command-Option and the arrows,
+ * and a two-finger swipe all walk: a hollow mark for each note behind, the one
+ * in front as a filled pill, and a fainter mark for each note ahead. Going back
+ * or forward slides the pill along marks that do not move. A mark's note is
+ * named beside the marks while the pointer or the keys rest on it, and a press
+ * goes there, as several
+ * steps at once. A note with unsaved edits has its mark in the accent.
  */
 
+import { useState } from 'react';
 import type { WorkspaceTabV1 } from '../shared/workspace/v1/contracts';
-
-/** How many are worth showing before this stops being a glance. */
-export const RECENT_SHOWN = 4;
+import { trailMarks, type Trail } from './trail';
 
 export interface RecentStripProps {
+  readonly trail: Trail;
+  /** The open notes, for which of them have unsaved edits. */
   readonly tabs: readonly WorkspaceTabV1[];
   readonly dirty: ReadonlySet<string>;
-  readonly onActivate: (path: string) => void;
+  /** Go along the trail: negative is back. */
+  readonly onJump: (offset: number) => void;
 }
 
-/**
- * The most recent few, which is what this is for and was not what it did.
- *
- * `tabs` arrives in the order the documents were opened, because that is the
- * order a neighbour is chosen from when one is closed. Taking the first four of
- * that showed the four oldest: with more than four open, the note you were just
- * in was the one thing missing from the way back to it.
- *
- * The one in front stays in the list, marked. It is where the reader is, and a
- * signpost that leaves out the place you are standing is harder to read, not
- * easier.
- */
-export function recentlyActive(tabs: readonly WorkspaceTabV1[]): WorkspaceTabV1[] {
-  return [...tabs]
-    .sort((left, right) => right.activatedAt - left.activatedAt)
-    .slice(0, RECENT_SHOWN);
-}
+const nameOf = (path: string) => (path.split(/[\\/]/).at(-1) ?? path).replace(/\.md$/i, '');
 
-export function RecentStrip({ tabs, dirty, onActivate }: RecentStripProps) {
-  // Nothing to jump back to with one document, and the title bar already names
-  // it, so the strip stays out of the way entirely.
-  if (tabs.length < 2) return null;
-
-  const shown = recentlyActive(tabs);
+export function RecentStrip({ trail, tabs, dirty, onJump }: RecentStripProps) {
+  const marks = trailMarks(trail);
+  /** The mark the pointer or the keys rest on, named beside the marks. */
+  const [peek, setPeek] = useState<string | null>(null);
+  // Nowhere to go but here: nothing to draw.
+  if (marks.length < 2) return null;
+  const peeked = peek !== null && marks.some((mark) => mark.path === peek) ? peek : null;
+  const unsaved = new Set(tabs.filter((tab) => dirty.has(tab.documentId)).map((tab) => tab.path));
 
   return (
-    <div className="recent-strip" data-testid="recent-strip">
-      {shown.map((tab) => (
-        <button
-          key={tab.path}
-          type="button"
-          className={tab.active ? 'recent-chip is-current' : 'recent-chip'}
-          data-testid="recent-chip"
-          data-path={tab.path}
-          aria-current={tab.active ? 'true' : undefined}
-          title={tab.path}
-          onClick={() => onActivate(tab.path)}
-        >
-          {dirty.has(tab.documentId) && (
-            <span className="recent-dot" aria-label="Unsaved changes" role="img" />
-          )}
-          <span className="recent-chip-name">{tab.name.replace(/\.md$/i, '')}</span>
-        </button>
-      ))}
-    </div>
+    <nav className="recent-strip" data-testid="recent-strip" aria-label="Back and forward">
+      {marks.map(({ path, offset }) => {
+        const name = nameOf(path);
+        const where = offset < 0 ? 'behind' : offset > 0 ? 'ahead' : 'here';
+        const label = offset === 0 ? name : `${offset < 0 ? 'Back' : 'Forward'} to ${name}`;
+        return (
+          <button
+            key={path}
+            type="button"
+            className="recent-chip"
+            data-testid="recent-chip"
+            data-path={path}
+            data-where={where}
+            data-dirty={unsaved.has(path) ? 'true' : undefined}
+            aria-current={offset === 0 ? 'page' : undefined}
+            aria-label={unsaved.has(path) ? `${label}, unsaved` : label}
+            aria-disabled={offset === 0 ? 'true' : undefined}
+            onClick={() => { if (offset !== 0) onJump(offset); }}
+            onPointerEnter={() => setPeek(path)}
+            onPointerLeave={() => setPeek((current) => (current === path ? null : current))}
+            onFocus={() => setPeek(path)}
+            onBlur={() => setPeek((current) => (current === path ? null : current))}
+          >
+            <span className="recent-mark" aria-hidden="true" />
+            {/* The name, for finding the mark by it; drawn beside the marks instead. */}
+            <span className="recent-name">{name}</span>
+          </button>
+        );
+      })}
+      <span className="recent-label" data-testid="recent-label" aria-hidden="true" data-shown={peeked ? 'true' : undefined}>
+        {peeked ? `${nameOf(peeked)}${unsaved.has(peeked) ? ' · unsaved' : ''}` : ''}
+      </span>
+    </nav>
   );
 }

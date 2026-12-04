@@ -11,6 +11,8 @@ How releases are made, and what each channel receives, is in
 
 ### Added
 
+- **Two-finger swipe back and forward on a Mac trackpad.**
+  Swiping with two fingers goes back and forward along the notes you have read, through macOS's own swipe tracker, so it feels and decides like Safari or Chrome and follows System Settings > Trackpad > Swipe between pages. A round cue comes in at the edge of the page as you swipe. Over a wide table, diagram or code line that scrolls sideways, and over a sheet such as Quick Open, the gesture stays with what is under your fingers. The tracker sits in a small native module that only acts when a horizontal gesture begins; scrolling and typing are untouched. macOS only for now.
 - **Multi-line `Tab` and `Shift+Tab` indentation inside code blocks and Source Code Mode.**
   Selecting one or more lines in a code block (or front matter, HTML, math, block source, and full Source Code Mode) and pressing `Tab` or `Shift+Tab` now batch-indents or outdents every touched line while preserving the selection range and respecting the block's existing indent style (`2` spaces, `4` spaces, or tabs). A collapsed caret inserts to the next stop on `Tab` and outdents the line on `Shift+Tab` without losing editor focus.
 - **Mermaid `Fit large diagrams to view` preference (on by default), unified 1:1 typography scale, `docZoom` sync, and `Full view` lightbox.**
@@ -24,12 +26,20 @@ How releases are made, and what each channel receives, is in
 
 ### Changed
 
+- **The status bar's note row is now the trail, drawn as marks.**
+  It used to list note names most recently used first, so every switch moved the note you pressed to the front and shifted the rest. It now draws the same trail the back and forward arrows, `Command+Option+Left` and `Command+Option+Right`, and the two-finger swipe walk: a ring for each note behind, a filled pill for the one in front, a fainter ring for each note ahead. Going back or forward slides the pill and nothing reorders. Resting on a mark names its note beside the marks, and a press goes there. A note appears once on the trail, opening the note just ahead counts as a step forward, and closing a note takes it off.
 - **Command-[ and Command-] are the page width everywhere,** a list
   included. In a list they used to indent the item instead; a list item,
   numbered, bulleted or a task, is indented with Tab and Shift-Tab.
 
 ### Fixed
 
+- **A key pressed as the command palette, Search, or a save dialog appears goes to it.**
+  Each took the focus only after it was drawn, so a key typed in that moment went to the note: the first letter of a command landed in the text, and an Enter meant for the save dialog broke the line.
+- **The outline follows a scroll that comes right after typing.**
+  A turn of the wheel within a quarter second of a keystroke was taken for the page following the caret, so the outline stayed on the section you were typing in while the page moved elsewhere.
+- **Selecting with the mouse inside bold, code and other marked text selects what you drag over.**
+  With the caret in `**qwertyuiop**`, the `**` showed; the first move of a drag hid them, the words slid two characters under the pointer, and the selection came out longer than the drag, or collapsed to nothing when dragged leftward. A press on the `**` itself, or just past it, selected nothing. Nothing on the line now moves while the button is held, a press on a drawn `**` or backtick starts a selection from that edge, and two or three clicks on one select the word beside it or the paragraph. Once you let go, the marks around each end of the selection show, as Typora shows them.
 - **A diagram opened behind another note is drawn when it comes forward.**
   A chart with labelled arrows, asked for while its note was not in front,
   said "Could not find a suitable point for the given distance" and kept

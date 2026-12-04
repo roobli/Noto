@@ -128,8 +128,9 @@ Open a file with `Cmd+O`, or open a folder with `Cmd+Alt+Shift+O` to get the
 workspace tree. `Cmd+P` (or `Cmd+.`) opens any note in it by name, and typing
 `#` into an empty `Cmd+P` box (or pressing `Control+O`, `Ctrl+Shift+O` off
 macOS) filters headings in the current note in place with ancestor breadcrumbs.
-Open notes sit behind a quiet Recent strip in the status bar rather than a
-classic tab bar. The rail on the left holds Files and Outline, plus icon
+There is no tab bar: the status bar draws the way you came as a row of marks,
+a ring for each note behind, a filled pill for the one in front and a fainter
+ring for each note ahead, and back and forward slide the pill along them. The rail on the left holds Files and Outline, plus icon
 toggles for Git Changes, Review and vault Search. The control at the top left
 opens and closes the rail, and `Control+1` (`Cmd+Shift+L`), `Control+2`
 (`Control+Cmd+1`) and `Control+3` open Files, Outline and Changes directly
@@ -137,7 +138,9 @@ opens and closes the rail, and `Control+1` (`Cmd+Shift+L`), `Control+2`
 pressed a second time; `Control+0` (`Alt+0`) toggles Note Info on the right,
 and when the prose column leaves room on the right, resting the pointer on the
 right-edge tick strip unveils a full-height scrollable outline without touching
-the file tree. `Cmd+F` finds, `Cmd+Alt+F` finds and replaces, `Cmd+Shift+P`
+the file tree. `Cmd+Alt+Left` and `Cmd+Alt+Right` go back and forward along the
+notes you have read, and on a Mac trackpad so does a two-finger swipe, tracked
+by macOS itself as in Safari. `Cmd+F` finds, `Cmd+Alt+F` finds and replaces, `Cmd+Shift+P`
 opens the command palette, `Cmd+Alt+I` opens the read-only Developer Console,
 and `Cmd+,` opens Settings (and closes it again), a full-page shell with
 categories, where plugins are turned on under the Plugins section. On Windows
@@ -400,6 +403,17 @@ The end-to-end suite runs against a packaged application rather than a
 development server, because the things most likely to break in an Electron app
 are exactly the things a development server does not exercise: the preload
 bridge, the fuses, what is inside the asar, and the application menu.
+
+On your own machine, run what a change touches: `pnpm typecheck`, the unit
+files for the code you changed (`pnpm exec vitest run tests/unit/<file>`), and
+the packaged specs for the feature (`pnpm package:e2e`, then
+`pnpm exec playwright test tests/e2e/<spec>`). Packaging takes about five
+seconds. The whole packaged suite is the slow part: each test launches the app,
+so the full run holds a core and up to a gigabyte of memory for several
+minutes. Leave that sweep to CI, which runs it on macOS, Windows and Linux for
+every pull request; a draft pull request is enough to start it. The unit suite
+uses a quarter of the cores outside CI (`vitest.config.mts`), which finishes
+within a few seconds of using all of them.
 
 ## How it is put together
 

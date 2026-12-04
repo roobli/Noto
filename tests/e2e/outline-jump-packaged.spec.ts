@@ -59,17 +59,21 @@ test('a heading chosen from the outline rests a tenth of the way down the page',
     await page.locator('.outline-entry', { hasText: 'Section 7' }).click();
     await expect.poll(() => scrollTop(page), { timeout: 10_000 }).toBeLessThanOrEqual(seventh + 4);
     await expect.poll(() => scrollTop(page), { timeout: 10_000 }).toBeGreaterThanOrEqual(seventh - 4);
-    // The caret followed: typing writes into that heading.
+    await expect(page.locator('.outline-entry.is-current')).toHaveText('Section 7');
+
+    // Scrolled by the reader, the outline lights the section being read, not the
+    // caret's, even when the wheel turns right after a keystroke: the notches are
+    // counted first so that typing and the whole turn come back to back, inside
+    // the quarter second given to the caret's own scrolling.
+    const third = await restingSpot(page, 'Section 3', 'h2');
+    const notches = Math.ceil((await scrollTop(page) - (third + 40)) / 120);
+    await page.mouse.move(550, 400);
     await page.keyboard.type('!');
+    for (let step = 0; step < notches; step += 1) await page.mouse.wheel(0, -120);
+    await expect(page.locator('.outline-entry.is-current')).toHaveText('Section 3');
+    // The caret followed the jump: typing wrote into that heading.
     const saved = await page.evaluate(() => document.querySelector('.canvas-slot:not([hidden]) .ProseMirror h2:nth-of-type(7)')?.textContent);
     expect(saved).toBe('!Section 7');
-
-    // Scrolled by the reader, the outline lights the section being read, not the caret's.
-    await expect(page.locator('.outline-entry.is-current')).toHaveText('Section 7');
-    const third = await restingSpot(page, 'Section 3', 'h2');
-    await page.mouse.move(550, 400);
-    for (let step = 0; step < 40 && await scrollTop(page) > third + 40; step += 1) await page.mouse.wheel(0, -120);
-    await expect(page.locator('.outline-entry.is-current')).toHaveText('Section 3');
     await page.mouse.wheel(0, 40 * 120);
     await expect(page.locator('.outline-entry.is-current')).toHaveText('Section 10');
 

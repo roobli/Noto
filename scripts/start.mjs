@@ -14,11 +14,15 @@
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { buildNative } from './build-native.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const require = createRequire(import.meta.url);
 
 process.env.NTO_PACKAGE_VARIANT = 'release';
+
+// The trackpad swipe bridge, which packaging builds in its own hook; on a Mac only.
+buildNative();
 
 const { api } = require('@electron-forge/core');
 await api.start({ dir: root, interactive: false, ...(process.argv.includes('--inspect') ? { inspect: true } : {}) });

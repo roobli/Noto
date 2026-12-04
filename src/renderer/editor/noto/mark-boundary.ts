@@ -22,9 +22,9 @@
  */
 
 import type { Mark } from 'prosemirror-model';
-import { Plugin, PluginKey, type EditorState, type Transaction } from 'prosemirror-state';
+import { Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from 'prosemirror-state';
 import type { EditorView } from 'prosemirror-view';
-import { revealedRange, type MarkRange } from './active-node-plugin';
+import { delimitedRangeAt, revealedRange, type MarkRange } from './active-node-plugin';
 
 export type BoundarySide = 'outside' | 'inside';
 
@@ -72,6 +72,122 @@ function placed(tr: Transaction, state: EditorState, boundary: Boundary, mark: M
   tr.setMeta(markBoundaryKey, boundary).setMeta('addToHistory', false);
   if (naturalSide(state, mark) !== boundary.side) tr.setStoredMarks(marksFor(state, mark, boundary.side));
   return tr;
+}
+
+/**
+ * A caret put at a delimited span's edge on a given side: a press on one half
+ * of a drawn delimiter. The left half of a closing `**` is inside the run, its
+ * right half outside, and the mirror at the opening edge. Null when no span
+ * has that edge at `at`.
+ */
+export function caretAtEdge(state: EditorState, at: number, edge: 'open' | 'close', side: BoundarySide): Transaction | null {
+  const range = delimitedRangeAt(state, at, edge);
+  if (!range) return null;
+  const tr = state.tr.setSelection(TextSelection.create(state.doc, at));
+  const base = state.doc.resolve(at).marks();
+  const natural = range.mark.isInSet(base) ? 'inside' : 'outside';
+  tr.setMeta(markBoundaryKey, { at, edge, side } satisfies Boundary).setMeta('pointer', true);
+  if (natural !== side) tr.setStoredMarks(side === 'inside' ? range.mark.addToSet(base) : range.mark.removeFromSet(base));
+  return tr;
+}
+
+/**
+ * The word beside `at` on one side, in the words the browser's own double
+ * click picks (so a run of Chinese splits into its words), or null when a
+ * space or punctuation is there instead.
+ */
+export function wordBeside(state: EditorState, at: number, leftward: boolean): { from: number; to: number } | null {
+  const $at = state.doc.resolve(at);
+  const start = $at.start();
+  // A placeholder for each position an inline node takes (inline math takes
+  // its text and two more), so an offset here is a position there.
+  let text = '';
+  $at.parent.forEach((child) => { text += child.isText ? child.text! : '\ufffc'.repeat(child.nodeSize); });
+  const offset = at - start;
+  for (const piece of new Intl.Segmenter(undefined, { granularity: 'word' }).segment(text)) {
+    const end = piece.index + piece.segment.length;
+    if (leftward ? end === offset : piece.index === offset) {
+      return piece.isWordLike ? { from: start + piece.index, to: start + end } : null;
+    }
+  }
+  return null;
+}
+
+/** How far a press moves before it is a drag rather than a click, in pixels. */
+const DRAG_AFTER = 4;
+
+/**
+ * A press on a drawn delimiter.
+ *
+ * The delimiter is a decoration, not text, so the browser starts no selection
+ * from it: a press on the `**` just past a bold run and a drag back into the
+ * run selected nothing, where in Typora, whose delimiters are text, it selects
+ * from there. So the press is taken here. Its half says the side, as
+ * `caretAtEdge` reads it; a drag selects from that edge to the pointer, and
+ * Shift extends the selection to the edge. Taken here, the press never
+ * reaches the editor's own count of clicks, so the second and third clicks of
+ * a run are answered here too: the word on that half's side, then the
+ * paragraph, as they would be anywhere in the line.
+ *
+ * yagni: the drag from a delimiter does not scroll the page at its edges, as
+ * the browser's own drag does; it is a few characters' reach in practice. Add
+ * an edge scroll here if a drag from a delimiter ever needs to run off screen.
+ */
+function pressDelimiter(view: EditorView, event: MouseEvent): boolean {
+  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey) return false;
+  const widget = event.target instanceof Element ? event.target.closest<HTMLElement>('.noto-syntax[data-at]') : null;
+  if (!widget || !view.dom.contains(widget) || !view.editable) return false;
+  const at = Number(widget.dataset.at);
+  if (!Number.isInteger(at) || at < 0 || at > view.state.doc.content.size) return false;
+  event.preventDefault();
+  view.focus();
+  const state = view.state;
+  if (event.shiftKey) {
+    view.dispatch(state.tr.setSelection(TextSelection.between(state.selection.$anchor, state.doc.resolve(at))).setMeta('pointer', true));
+    return true;
+  }
+  const box = widget.getBoundingClientRect();
+  const leftHalf = event.clientX < box.left + box.width / 2;
+  const edge = widget.dataset.edge === 'open' ? 'open' : 'close';
+  const side: BoundarySide = (edge === 'open') === leftHalf ? 'outside' : 'inside';
+  if (event.detail >= 3) {
+    const $at = state.doc.resolve(at);
+    view.dispatch(state.tr.setSelection(TextSelection.create(state.doc, $at.start(), $at.end())).setMeta('pointer', true));
+    return true;
+  }
+  if (event.detail === 2) {
+    const word = wordBeside(state, at, leftHalf);
+    if (word) view.dispatch(state.tr.setSelection(TextSelection.create(state.doc, word.from, word.to)).setMeta('pointer', true));
+    return true;
+  }
+  view.dispatch(caretAtEdge(state, at, edge, side)
+    ?? state.tr.setSelection(TextSelection.create(state.doc, at)).setMeta('pointer', true));
+  // The drag's anchor is a position in this document. Should the document
+  // change under the drag (a note swapped in from disk), the drag ends rather
+  // than going on from a place that now means other text.
+  const doc = view.state.doc;
+
+  const startX = event.clientX;
+  const startY = event.clientY;
+  let dragging = false;
+  const stop = () => {
+    window.removeEventListener('mousemove', move);
+    window.removeEventListener('mouseup', stop);
+  };
+  const move = (moved: MouseEvent) => {
+    if (moved.buttons === 0 || view.isDestroyed || view.state.doc !== doc) { stop(); return; }
+    if (!dragging && Math.abs(moved.clientX - startX) + Math.abs(moved.clientY - startY) < DRAG_AFTER) return;
+    dragging = true;
+    const found = view.posAtCoords({ left: moved.clientX, top: moved.clientY });
+    if (!found) return;
+    const now = view.state;
+    const anchor = now.doc.resolve(at);
+    const selection = TextSelection.between(anchor, now.doc.resolve(found.pos));
+    if (!selection.eq(now.selection)) view.dispatch(now.tr.setSelection(selection).setMeta('pointer', true));
+  };
+  window.addEventListener('mousemove', move);
+  window.addEventListener('mouseup', stop);
+  return true;
 }
 
 export function markBoundaryPlugin(mac: boolean): Plugin<Boundary | null> {
@@ -122,9 +238,9 @@ export function markBoundaryPlugin(mac: boolean): Plugin<Boundary | null> {
     },
     props: {
       handleDOMEvents: {
-        mousedown() {
+        mousedown(view, event) {
           lineEdge = null;
-          return false;
+          return pressDelimiter(view, event);
         },
       },
       handleKeyDown(view: EditorView, event: KeyboardEvent) {

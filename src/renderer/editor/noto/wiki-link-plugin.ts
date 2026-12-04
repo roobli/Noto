@@ -16,6 +16,7 @@
 import { Plugin, PluginKey, type EditorState, type Transaction } from 'prosemirror-state';
 import type { Node as ProseNode, ResolvedPos } from 'prosemirror-model';
 import { Decoration, DecorationSet } from 'prosemirror-view';
+import { pointerHeld, pointerReleased, selectionEnds } from './pointer-hold';
 
 export const wikiLinkKey = new PluginKey<DecorationSet>('noto-wiki-links');
 
@@ -104,11 +105,13 @@ function decorateLink(match: WikiLinkMatch, active: boolean): Decoration[] {
   const bracketClass = active
     ? 'noto-wiki-bracket noto-wiki-source-active'
     : 'noto-wiki-bracket';
+  // Marked, so the next selection change can find the block showing source.
+  const spec = active ? { noto: 'wiki-active' } : undefined;
   const openTo = match.from + 2;
   const closeFrom = match.to - 2;
   const decorations: Decoration[] = [
-    Decoration.inline(match.from, openTo, { class: bracketClass }),
-    Decoration.inline(closeFrom, match.to, { class: bracketClass }),
+    Decoration.inline(match.from, openTo, { class: bracketClass }, spec),
+    Decoration.inline(closeFrom, match.to, { class: bracketClass }, spec),
     Decoration.inline(match.linkFrom, match.linkTo, {
       class: 'noto-wiki-link',
       'data-wiki-target': match.target,
@@ -184,11 +187,11 @@ function textblockAt($pos: ResolvedPos): { pos: number; node: ProseNode } | null
 function blockWikiDecorations(
   block: ProseNode,
   position: number,
-  active: WikiLinkMatch | null,
+  active: readonly WikiLinkMatch[],
 ): Decoration[] {
   const decorations: Decoration[] = [];
   for (const match of wikiMatchesInBlock(block, position)) {
-    const isActive = active !== null && match.from === active.from && match.to === active.to;
+    const isActive = active.some((one) => match.from === one.from && match.to === one.to);
     decorations.push(...decorateLink(match, isActive));
   }
   return decorations;
@@ -199,7 +202,7 @@ function replaceBlockWikiDecorations(
   doc: ProseNode,
   blockPos: number,
   block: ProseNode,
-  active: WikiLinkMatch | null,
+  active: readonly WikiLinkMatch[],
 ): DecorationSet {
   let next = set;
   const from = blockPos + 1;
@@ -212,38 +215,32 @@ function replaceBlockWikiDecorations(
 }
 
 /**
- * Span-level source reveal: only the wiki match under a collapsed caret gets
- * `.noto-wiki-source-active`. Refreshes the previous and current caret
- * textblocks only — never a full `descendants` walk.
+ * Span-level source reveal: the wiki match each end of the selection is in
+ * gets `.noto-wiki-source-active`, a caret's or either end of a range's, as
+ * inline marks reveal (`pointer-hold.ts`). Refreshes only the textblocks that
+ * were showing source and the ones the ends are in now, never a full
+ * `descendants` walk.
  */
-function applyWikiSourceActive(
-  set: DecorationSet,
-  oldState: EditorState,
-  newState: EditorState,
-  mapping: Transaction['mapping'] | null,
-): DecorationSet {
+function applyWikiSourceActive(set: DecorationSet, state: EditorState): DecorationSet {
   let next = set;
   const touched = new Map<number, ProseNode>();
-
-  const oldBlock = textblockAt(oldState.selection.$head);
-  if (oldBlock) {
-    const mapped = mapping ? mapping.map(oldBlock.pos) : oldBlock.pos;
-    const node = newState.doc.nodeAt(mapped);
-    if (node?.isTextblock && !node.type.spec.code) touched.set(mapped, node);
-  }
-
-  const newBlock = textblockAt(newState.selection.$head);
-  if (newBlock) touched.set(newBlock.pos, newBlock.node);
-
-  const caret = newState.selection.empty ? newState.selection.head : null;
-  const activePos = newBlock?.pos ?? -1;
+  const add = (at: number) => {
+    const block = textblockAt(state.doc.resolve(Math.max(0, Math.min(at, state.doc.content.size))));
+    if (block) touched.set(block.pos, block.node);
+  };
+  for (const shown of next.find(undefined, undefined, (spec) => spec.noto === 'wiki-active')) add(shown.from);
+  const ends = selectionEnds(state);
+  for (const end of ends) add(end);
 
   for (const [pos, node] of touched) {
-    let active: WikiLinkMatch | null = null;
-    if (caret !== null && pos === activePos) {
-      active = wikiMatchAt(caret, wikiMatchesInBlock(node, pos));
+    const matches = wikiMatchesInBlock(node, pos);
+    const active: WikiLinkMatch[] = [];
+    for (const end of ends) {
+      if (end <= pos || end >= pos + node.nodeSize) continue;
+      const match = wikiMatchAt(end, matches);
+      if (match) active.push(match);
     }
-    next = replaceBlockWikiDecorations(next, newState.doc, pos, node, active);
+    next = replaceBlockWikiDecorations(next, state.doc, pos, node, active);
   }
   return next;
 }
@@ -271,7 +268,7 @@ function applyWiki(
   for (const [position, block] of blocks) {
     const stale = next.find(position + 1, position + block.nodeSize - 1);
     if (stale.length > 0) next = next.remove(stale);
-    const fresh = blockWikiDecorations(block, position, null);
+    const fresh = blockWikiDecorations(block, position, []);
     if (fresh.length > 0) next = next.add(state.doc, fresh);
   }
   return next;
@@ -289,7 +286,7 @@ export function wikiLinkPlugin(options: WikiLinkOptions): Plugin<DecorationSet> 
       init: (_config, state) => {
         // Full scan once at load (inactive). Then mark the caret match if any.
         const base = wikiDecorations(state);
-        return applyWikiSourceActive(base, state, state, null);
+        return applyWikiSourceActive(base, state);
       },
       // Doc edits: map + rescan only the textblocks the edit touched.
       // Selection moves: refresh only previous/current caret textblocks for
@@ -299,13 +296,11 @@ export function wikiLinkPlugin(options: WikiLinkOptions): Plugin<DecorationSet> 
         if (transaction.docChanged) {
           next = applyWiki(transaction, previous, newState);
         }
-        if (transaction.docChanged || transaction.selectionSet) {
-          next = applyWikiSourceActive(
-            next,
-            oldState,
-            newState,
-            transaction.docChanged ? transaction.mapping : null,
-          );
+        // While the button is held the brackets shown stay as they were: the
+        // reader is dragging over the words they would move.
+        const held = !transaction.docChanged && pointerHeld(transaction, oldState);
+        if ((transaction.docChanged || transaction.selectionSet || pointerReleased(transaction)) && !held) {
+          next = applyWikiSourceActive(next, newState);
         }
         return next;
       },

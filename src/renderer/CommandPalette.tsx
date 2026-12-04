@@ -52,7 +52,8 @@ export function CommandPalette({ commands, onRun, onClose, sheet }: CommandPalet
   useEffect(() => { setActive(0); }, [query]);
   const current = matches.length === 0 ? -1 : Math.min(active, matches.length - 1);
 
-  useEffect(() => { inputRef.current?.focus(); }, []);
+  // Before the first paint, so no key typed as it appears goes to the note behind it.
+  useLayoutEffect(() => { inputRef.current?.focus(); }, []);
 
   // Escape closes it wherever the focus is, as the other dialogs do, so a key
   // pressed before the field has the caret is not lost. Attached as the

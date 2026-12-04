@@ -272,6 +272,49 @@ test.describe('sidenotes', () => {
     }
   });
 
+  test('draw a note in a table cell in the page margin, level with its line, without widening the table or landing on another note', async () => {
+    const long = Array.from({ length: 6 }, () => 'a cell long enough to make the table wider than the page').join(' ');
+    const note = [
+      '# Table notes', '',
+      '| name | detail | risk |',
+      '| --- | --- | --- |',
+      `| one | ${long} | short<span class="sidenote">First note, in a cell, long enough to wrap onto several lines in the margin.</span> |`,
+      '| two | b | tight<span class="sidenote">Second note, in the very next row.</span> |',
+      '| three<span class="sidenote">In the first column.</span> | c | d |',
+      '',
+      'After the table<span class="sidenote">A paragraph note just below the table.</span> the text goes on.', '',
+    ].join('\n');
+    const { app, page } = await launch(note, 'table', { width: 1440, height: 1000 });
+    try {
+      await expect(page.locator('.ProseMirror .noto-sidenote')).toHaveCount(4);
+      const layout = () => page.evaluate(() => {
+        const frame = document.querySelector<HTMLElement>('.ProseMirror .noto-table-frame')!;
+        const scroller = frame.querySelector<HTMLElement>('.noto-table-scroll')!;
+        const table = scroller.querySelector('table')!;
+        const right = frame.getBoundingClientRect().right;
+        const boxes = [...document.querySelectorAll<HTMLElement>('.ProseMirror .noto-sidenote')].map((element) => element.getBoundingClientRect());
+        const rows = [...table.querySelectorAll('tr')].map((row) => row.getBoundingClientRect());
+        const hit = (box: DOMRect) => document.elementFromPoint(box.left + box.width / 2, box.top + 4)?.closest('.noto-sidenote') !== null;
+        return {
+          // Every note past the column's right edge, in the gutter, and painted there.
+          inGutter: boxes.every((box) => box.left >= right - 1 && hit(box)),
+          // The table scrolls exactly as wide as its cells, not out to a note.
+          scrollsToTable: scroller.scrollWidth - Math.ceil(table.getBoundingClientRect().width) <= 1,
+          // Each table note starts on the row it belongs to, or below a note above it.
+          levelWithRow: boxes.slice(0, 3).map((box, index) => box.top >= rows[index + 1]!.top - 1),
+          apart: boxes.every((box, index) => index === 0 || box.top >= boxes[index - 1]!.bottom),
+        };
+      });
+      await expect.poll(layout).toEqual({ inGutter: true, scrollsToTable: true, levelWithRow: [true, true, true], apart: true });
+
+      // Scrolled sideways, the table's notes stay in the margin.
+      await page.locator('.ProseMirror .noto-table-scroll').evaluate((element) => { element.scrollLeft = element.scrollWidth; });
+      await expect.poll(layout).toEqual({ inGutter: true, scrollsToTable: true, levelWithRow: [true, true, true], apart: true });
+    } finally {
+      await app.close();
+    }
+  });
+
   test('draw a note typed by hand as soon as its closing tag is typed, with smart quotes on', async () => {
     const note = '# Notes\n\nA typed claim.\n';
     const { app, page } = await launch(note, 'typed', { width: 1200, height: 700 }, { smartQuotes: true });

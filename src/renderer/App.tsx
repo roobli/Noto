@@ -28,6 +28,7 @@ import type {
 import { QuickOpen, type QuickOpenMode } from './QuickOpen';
 import { QuickOutline } from './QuickOutline';
 import { OutlineSpine } from './OutlineSpine';
+import { TrackpadSwipe } from './swipe';
 import { selectRailTab, stepRailToggle, stepSearchRail, type RailState } from './rail-state';
 import type { SheetWidthControl } from './sheet-width';
 import { TOGGLE_CODE_WRAP } from './editor/noto/fence-view';
@@ -71,7 +72,7 @@ import { copyThroughSelection } from './editor/noto/clipboard';
 import type { WorkspaceEntryRefusalV1, WorkspaceExportKindV1, WorkspaceExportRefusalV1, WorkspaceGitBlocksV1, WorkspaceGitMarksV1, WorkspaceMemoryPrivacyReplyV1 } from '../shared/workspace/v1/contracts';
 import { LockGlyph } from './FileTree';
 import { EXPORT_PALETTE_COMMANDS } from '../shared/export/targets';
-import { EMPTY_TRAIL, forget as forgetTrail, record as recordTrail, stepBack, stepForward, type Trail } from './trail';
+import { EMPTY_TRAIL, forget as forgetTrail, jump as jumpAlongTrail, record as recordTrail, type Trail } from './trail';
 import { followedWords, undoneWords } from './relink-words';
 import { wikiCandidates, wikiTargetFor } from './wiki-target';
 import { wikiLinkText } from './editor/noto/wiki-trigger';
@@ -657,6 +658,19 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
     }
     setTrail((current) => recordTrail(current, activePath));
   }, [activePath]);
+  /*
+   * A note closed with Command-W leaves the trail: it is done with, and the
+   * strip would otherwise go on offering it. Only notes that were open and are
+   * not now are let go, so a note just opened is never caught before its tab
+   * arrives.
+   */
+  const openPathsRef = useRef<ReadonlySet<string>>(new Set());
+  useEffect(() => {
+    const open = new Set(tabs.map((tab) => tab.path));
+    const closed = [...openPathsRef.current].filter((path) => !open.has(path));
+    openPathsRef.current = open;
+    if (closed.length > 0) setTrail((current) => closed.reduce(forgetTrail, current));
+  }, [tabs]);
 
   /*
    * A short message, shown in the status line for a moment: from a plugin, or
@@ -1606,18 +1620,28 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
     const canvas = globalThis.document.getElementById('document-canvas');
     if (!canvas) return undefined;
     let frame = 0;
+    // A turn of the wheel is the reader's, however soon after typing it comes.
+    // Timed against the caret alone, a quick turn right after a keystroke was
+    // over inside the quarter second the caret's own scrolling is given, and
+    // the outline stayed on the caret's section for the whole scroll.
+    let wheeledAt = -Infinity;
+    const onWheel = () => { wheeledAt = performance.now(); };
     const onScroll = () => {
       if (frame !== 0) return;
       frame = requestAnimationFrame(() => {
         frame = 0;
-        // The page brought along by the caret or by typing is not a scroll of the reader's.
-        if (performance.now() - caretMovedAtRef.current < 250) return;
+        // The page brought along by the caret or by typing is not a scroll of the
+        // reader's, unless the reader has turned the wheel since.
+        const caretMovedAt = caretMovedAtRef.current;
+        if (performance.now() - caretMovedAt < 250 && wheeledAt < caretMovedAt) return;
         const block = editorRef.current?.blockAtReadingLine(canvas) ?? null;
         if (block !== null) setScrolledBlock(block);
       });
     };
+    canvas.addEventListener('wheel', onWheel, { passive: true });
     canvas.addEventListener('scroll', onScroll, { passive: true });
     return () => {
+      canvas.removeEventListener('wheel', onWheel);
       canvas.removeEventListener('scroll', onScroll);
       if (frame !== 0) cancelAnimationFrame(frame);
     };
@@ -1633,12 +1657,6 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
     paused: sourceMode || codeView !== null,
     jumping: () => pendingMatchRef.current !== null,
   });
-
-  const activateTab = useCallback((filePath: string) => {
-    void leaveNoteInFrontRef.current(filePath).then((leave) => {
-      if (leave) void window.notoWorkspace.activateTab({ version: 1, requestId: rid('tab-activate'), path: filePath });
-    });
-  }, []);
 
   /** The folders opened before, refreshed whenever one is. */
   const refreshRecentFolders = useCallback(() => {
@@ -2331,9 +2349,9 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
   useEffect(() => { setInfoFolder(null); }, [folder.root]);
   useEffect(() => { if (!settings.infoOpen) setInfoFolder(null); }, [settings.infoOpen]);
 
-  /** One step along the trail, replayed as an open so nothing records it. */
-  const stepTrail = useCallback((direction: -1 | 1) => {
-    const step = direction < 0 ? stepBack(trail) : stepForward(trail);
+  /** Steps along the trail (negative is back), replayed as an open so nothing records it. */
+  const stepTrail = useCallback((offset: number) => {
+    const step = jumpAlongTrail(trail, offset);
     if (!step) return;
     // Settled before the trail moves, so staying on the note leaves the trail where it was.
     void leaveNoteInFrontRef.current(step.target).then((leave) => {
@@ -3934,6 +3952,8 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
                   )}
                 </section>}
         </main>
+        {/* Two fingers across a Mac trackpad: back and forward along the trail. */}
+        <TrackpadSwipe trail={trail} step={stepTrail} />
         <OutlineSpine
           canvasId="document-canvas"
           activeId={activeId}
@@ -4188,7 +4208,7 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
       )}
       {opened && (
         <footer className={readOnly ? 'operational-status has-flag' : 'operational-status'}>
-          <RecentStrip tabs={tabs} dirty={dirtyDocumentIds} onActivate={activateTab} />
+          <RecentStrip trail={trail} tabs={tabs} dirty={dirtyDocumentIds} onJump={stepTrail} />
           <span className="status-path" title={opened.path}>{containingFolder}</span>
           {/* Only the resting states. Every other state is already on the title
               bar, and an unsaved document was announcing itself three times at

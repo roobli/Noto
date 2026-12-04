@@ -13,3 +13,6 @@ artifacts/
 .claude/
 .omc/
 .omx/
+
+# Built at package time by scripts/build-native.mjs.
+resources/native/
