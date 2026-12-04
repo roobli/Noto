@@ -38,11 +38,11 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
         with:
           version: 11.18.0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22.19.0
           cache: pnpm
@@ -68,6 +68,8 @@ jobs:
       - name: Summarize
         shell: bash
         run: |
+          # The script is JavaScript in single quotes: its $ is not the shell's.
+          # shellcheck disable=SC2016
           node --input-type=module -e '
             import { readFileSync, appendFileSync } from "node:fs";
             const report = JSON.parse(readFileSync("out/bench/noto.json", "utf8"));
@@ -87,7 +89,7 @@ jobs:
             console.log(lines.join("\n"));
           '
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: bench-${{ github.sha }}
           path: out/bench/noto.json
