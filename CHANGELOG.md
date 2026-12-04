@@ -34,6 +34,8 @@ How releases are made, and what each channel receives, is in
 
 ### Fixed
 
+- **The outline follows a scroll that comes right after typing.**
+  A turn of the wheel within a quarter second of a keystroke was taken for the page following the caret, so the outline stayed on the section you were typing in while the page moved elsewhere.
 - **Selecting with the mouse inside bold, code and other marked text selects what you drag over.**
   With the caret in `**qwertyuiop**`, the `**` showed; the first move of a drag hid them, the words slid two characters under the pointer, and the selection came out longer than the drag, or collapsed to nothing when dragged leftward. A press on the `**` itself, or just past it, selected nothing. Nothing on the line now moves while the button is held, a press on a drawn `**` or backtick starts a selection from that edge, and two or three clicks on one select the word beside it or the paragraph. Once you let go, the marks around each end of the selection show, as Typora shows them.
 - **A diagram opened behind another note is drawn when it comes forward.**

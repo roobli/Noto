@@ -1620,18 +1620,28 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
     const canvas = globalThis.document.getElementById('document-canvas');
     if (!canvas) return undefined;
     let frame = 0;
+    // A turn of the wheel is the reader's, however soon after typing it comes.
+    // Timed against the caret alone, a quick turn right after a keystroke was
+    // over inside the quarter second the caret's own scrolling is given, and
+    // the outline stayed on the caret's section for the whole scroll.
+    let wheeledAt = -Infinity;
+    const onWheel = () => { wheeledAt = performance.now(); };
     const onScroll = () => {
       if (frame !== 0) return;
       frame = requestAnimationFrame(() => {
         frame = 0;
-        // The page brought along by the caret or by typing is not a scroll of the reader's.
-        if (performance.now() - caretMovedAtRef.current < 250) return;
+        // The page brought along by the caret or by typing is not a scroll of the
+        // reader's, unless the reader has turned the wheel since.
+        const caretMovedAt = caretMovedAtRef.current;
+        if (performance.now() - caretMovedAt < 250 && wheeledAt < caretMovedAt) return;
         const block = editorRef.current?.blockAtReadingLine(canvas) ?? null;
         if (block !== null) setScrolledBlock(block);
       });
     };
+    canvas.addEventListener('wheel', onWheel, { passive: true });
     canvas.addEventListener('scroll', onScroll, { passive: true });
     return () => {
+      canvas.removeEventListener('wheel', onWheel);
       canvas.removeEventListener('scroll', onScroll);
       if (frame !== 0) cancelAnimationFrame(frame);
     };
