@@ -17,7 +17,7 @@
  * two blocks of context either side of every change.
  */
 
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { DiffLayoutV1 } from '../shared/settings/v1/contracts';
 import { unsavedDiff, wordDiff, type DiffRow, type WordPiece } from './unsaved-diff';
 
@@ -164,7 +164,8 @@ export function UnsavedDiff({ fileName, saved, current, layout, onLayout, onClos
   const rootRef = useRef<HTMLDivElement>(null);
   const firstScroll = useRef(true);
 
-  useEffect(() => { rootRef.current?.focus(); }, []);
+  // Before the first paint, so its keys work from the moment it is seen.
+  useLayoutEffect(() => { rootRef.current?.focus(); }, []);
 
   // Bring the active change to the middle of every pane that draws it. Each
   // pane is scrolled on its own rather than with `scrollIntoView`, which

@@ -7,13 +7,15 @@
  * made outside Noto or a quit later. Cancel stays on the note.
  */
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 
 export type LeaveChoice = 'save' | 'discard' | 'cancel';
 
 export function LeaveUnsavedDialog({ name, onChoose }: { readonly name: string; readonly onChoose: (choice: LeaveChoice) => void }) {
   const saveRef = useRef<HTMLButtonElement>(null);
-  useEffect(() => { saveRef.current?.focus(); }, []);
+  // Before the first paint: an Enter pressed as the dialog appears answers it,
+  // rather than breaking the line in the note behind it.
+  useLayoutEffect(() => { saveRef.current?.focus(); }, []);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;

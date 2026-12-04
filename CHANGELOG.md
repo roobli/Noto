@@ -34,6 +34,8 @@ How releases are made, and what each channel receives, is in
 
 ### Fixed
 
+- **A key pressed as the command palette, Search, or a save dialog appears goes to it.**
+  Each took the focus only after it was drawn, so a key typed in that moment went to the note: the first letter of a command landed in the text, and an Enter meant for the save dialog broke the line.
 - **The outline follows a scroll that comes right after typing.**
   A turn of the wheel within a quarter second of a keystroke was taken for the page following the caret, so the outline stayed on the section you were typing in while the page moved elsewhere.
 - **Selecting with the mouse inside bold, code and other marked text selects what you drag over.**
