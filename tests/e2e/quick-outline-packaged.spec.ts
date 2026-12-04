@@ -120,8 +120,12 @@ test('expands # outline in place inside Quick Open with zero window shift, and t
     // 3. Typing `#` in Quick Open (`⌘P`) expands the outline IN PLACE inside Quick Open with ZERO window shift!
     await invokeMenu(app, 'quick-open');
     await expect(page.getByTestId('quick-open')).toBeVisible();
-    // Wait for `noto-arrive` (`scale: 0.98 -> 1`, 100ms) to finish settling on open.
-    await page.waitForTimeout(140);
+    // Wait for `noto-arrive` (`scale: 0.98 -> 1`) to finish: a slow runner was
+    // still mid-scale after a fixed 140 ms, and measured the sheet 0.2% small.
+    await page.getByTestId('quick-open').evaluate((sheet) =>
+      Promise.all(sheet.getAnimations({ subtree: true })
+        .filter((animation) => animation.effect?.getComputedTiming().iterations !== Infinity)
+        .map((animation) => animation.finished)));
     const boxBefore = await page.getByTestId('quick-open').boundingBox();
     expect(boxBefore).not.toBeNull();
 

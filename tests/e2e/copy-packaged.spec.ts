@@ -30,14 +30,24 @@ const NOTE = [
   '',
 ].join('\n');
 
-/** Select `length` characters from `from` within the text of the first element matching `selector` that contains `needle`. */
+/**
+ * Select `length` characters from `from` within the text of the first element
+ * matching `selector` that contains `needle`. The `**` and backticks drawn
+ * around the span a selection ends in are not the note's text, so they are
+ * not counted.
+ */
 async function select(page: Page, selector: string, needle: string, from: number, length: number): Promise<void> {
   await page.evaluate(({ selector, needle, from, length }) => {
     const element = [...document.querySelectorAll(selector)].find((node) => node.textContent?.includes(needle));
     if (!element) throw new Error(`nothing matching ${selector} holds ${needle}`);
-    const start = element.textContent!.indexOf(needle) + from;
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT, {
+      acceptNode: (node) => (node.parentElement?.closest('.noto-syntax') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
+    });
+    let text = '';
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) text += node.textContent!;
+    walker.currentNode = element;
+    const start = text.indexOf(needle) + from;
     const end = start + length;
-    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
     const range = document.createRange();
     let seen = 0;
     let node: Node | null;
