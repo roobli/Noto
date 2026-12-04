@@ -61,7 +61,7 @@ describe('the Typora marks plugin', () => {
     expect(drawn(state)).not.toContain('noto-marks-editing');
   });
 
-  it('shows one span at a time when a paragraph holds several, and none for a range', () => {
+  it('shows the span each end of the selection is in, and none for a range that takes a span whole', () => {
     let state = stateFor('First ==one== then ^two^ and <u>three</u> end.\n\nelsewhere');
     // A tag is a node of its own with no text, so positions come from the
     // text nodes rather than from the paragraph's text.
@@ -88,7 +88,15 @@ describe('the Typora marks plugin', () => {
     expect(liveText()).toEqual(['\u0000', '\u0000']);
     state = state.apply(state.tr.setSelection(TextSelection.create(state.doc, positionOf(state, 'end'))));
     expect(liveText()).toEqual([]);
-    state = state.apply(state.tr.setSelection(TextSelection.create(state.doc, positionOf(state, 'one'), positionOf(state, 'end'))));
+    // A range that starts inside `==one==` keeps its `==` in sight, as Typora does:
+    // hiding them as the drag began slid the text under the pointer.
+    state = state.apply(state.tr.setSelection(TextSelection.create(state.doc, positionOf(state, 'one') + 1, positionOf(state, 'end'))));
+    expect(liveText()).toEqual(['==', '==']);
+    // Both ends in spans: both show.
+    state = state.apply(state.tr.setSelection(TextSelection.create(state.doc, positionOf(state, 'one') + 1, positionOf(state, 'two') + 1)));
+    expect(liveText()).toEqual(['==', '==', '^', '^']);
+    // Taken whole from outside: nothing shows.
+    state = state.apply(state.tr.setSelection(TextSelection.create(state.doc, positionOf(state, 'First'), positionOf(state, 'end'))));
     expect(liveText()).toEqual([]);
   });
 

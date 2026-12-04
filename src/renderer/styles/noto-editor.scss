@@ -763,6 +763,14 @@
   -webkit-user-select: none;
 }
 
+/* Inside the selection it is drawn as selected, in the page's own selection
+   wash, so a range across `**` does not have a gap where they stand. */
+.ProseMirror .noto-syntax.is-selected {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  opacity: 1;
+  color: color-mix(in srgb, var(--muted) 55%, transparent);
+}
+
 /* Widgets outlive a blur (the selection stays). Hide them once the editor
    itself no longer holds the caret, matching the heading-marker gate. */
 .noto-editor-host:not(:focus-within):not([data-semantic-focus='true']) .ProseMirror .noto-syntax {

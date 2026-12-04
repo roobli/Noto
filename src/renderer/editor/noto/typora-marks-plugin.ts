@@ -11,8 +11,10 @@
  *
  * The scan is incremental. A transaction that changes text is answered by
  * rescanning only the text blocks its changed ranges touch, and a selection
- * change by rescanning the blocks the old and the new selection touch, so a
- * keystroke in a long document costs one paragraph, not the document.
+ * change by rescanning the blocks whose source was showing and the blocks the
+ * selection's ends are in now, so a keystroke in a long document costs one
+ * paragraph, not the document. While the mouse button is held nothing is
+ * rescanned for the selection (`pointer-hold.ts`).
  */
 
 import { Plugin, PluginKey, type EditorState, type Transaction } from 'prosemirror-state';
@@ -21,6 +23,7 @@ import { AddMarkStep, RemoveMarkStep } from 'prosemirror-transform';
 import type { Node as ProseNode } from 'prosemirror-model';
 import { ALL_MARK_KINDS, closingTag, isInlineComment, openingTag, typoraMarkRanges, type InlineTag, type TyporaMarkKinds } from '@roobli/md/inline';
 import { emojiFor } from '@roobli/md/emoji';
+import { pointerHeld, pointerReleased, selectionEnds } from './pointer-hold';
 
 export const typoraMarksKey = new PluginKey<DecorationSet>('noto-typora-marks');
 
@@ -97,22 +100,21 @@ interface SourceSpan {
 }
 
 /**
- * `caret` is the collapsed selection's position when it falls in this block,
- * else null.
+ * `ends` are the selection's ends that fall in this block: the caret, or
+ * either end of a range.
  *
- * The source shown is the span the caret is in, the innermost when spans nest,
+ * The source shown is the span each end is in, the innermost when spans nest,
  * and nothing else. It used to be every span in the block from the moment the
  * caret entered it, so a click anywhere in a paragraph made every `==` and
  * `<u>` in it appear, and the text after each moved right by its width. Bold,
- * emphasis, code and links already reveal one span at a time
- * (`active-node-plugin.ts`); these now do the same. A range selection reveals
- * nothing, for the same reason it does there: the reader is working on the
- * text, and delimiters appearing inside it would move what they are looking at.
+ * emphasis, code and links reveal the same way (`active-node-plugin.ts`): a
+ * range that starts inside `==this==` keeps its `==`, and one that takes it
+ * whole from outside shows none, as in Typora.
  */
 function blockDecorations(
   block: ProseNode,
   position: number,
-  caret: number | null,
+  ends: readonly number[],
   kinds: TyporaMarkKinds,
 ): Decoration[] {
   if (!mightDecorate(block, markCharacters(kinds))) return [];
@@ -193,29 +195,32 @@ function blockDecorations(
     }
   }
 
-  // The innermost span holding the caret, edges included, so the delimiters
+  // The innermost span holding each end, edges included, so the delimiters
   // are there while the caret sits just inside or just outside them.
-  let live: SourceSpan | null = null;
-  if (caret !== null) {
+  const live = new Set<SourceSpan>();
+  for (const end of ends) {
+    let innermost: SourceSpan | null = null;
     for (const span of spans) {
-      if (caret < span.from || caret > span.to) continue;
-      if (!live || span.to - span.from < live.to - live.from) live = span;
+      if (end < span.from || end > span.to) continue;
+      if (!innermost || span.to - span.from < innermost.to - innermost.from) innermost = span;
     }
+    if (innermost) live.add(innermost);
   }
   for (const span of spans) {
     for (const part of span.source) {
-      const attrs = { class: span === live ? `${part.class} noto-source-live` : part.class };
+      const attrs = { class: live.has(span) ? `${part.class} noto-source-live` : part.class };
       decorations.push(part.node ? Decoration.node(part.from, part.to, attrs) : Decoration.inline(part.from, part.to, attrs));
     }
   }
-  if (live) decorations.push(Decoration.node(position, position + block.nodeSize, { class: 'noto-marks-editing' }));
+  if (live.size > 0) {
+    decorations.push(Decoration.node(position, position + block.nodeSize, { class: 'noto-marks-editing' }, { noto: 'marks-live' }));
+  }
   return decorations;
 }
 
-/** Where a collapsed selection sits, when it sits in this block. */
-function caretIn(state: EditorState, position: number, block: ProseNode): number | null {
-  const { empty, from } = state.selection;
-  return empty && from > position && from < position + block.nodeSize ? from : null;
+/** The selection's ends that fall in this block. */
+function endsIn(state: EditorState, position: number, block: ProseNode): number[] {
+  return selectionEnds(state).filter((end) => end > position && end < position + block.nodeSize);
 }
 
 /** The text blocks any part of a range falls in, whole. */
@@ -248,7 +253,7 @@ function scan(
     // start, which is the previous block's own node decoration.
     const stale = next.find(position + 1, position + block.nodeSize - 1);
     if (stale.length > 0) next = next.remove(stale);
-    const fresh = blockDecorations(block, position, caretIn(state, position, block), kinds);
+    const fresh = blockDecorations(block, position, endsIn(state, position, block), kinds);
     if (fresh.length > 0) next = next.add(state.doc, fresh);
   }
   return next;
@@ -265,7 +270,8 @@ function apply(
   state: EditorState,
   kinds: TyporaMarkKinds,
 ): DecorationSet {
-  if (!tr.docChanged && !tr.selectionSet) return set;
+  const released = pointerReleased(tr);
+  if (!tr.docChanged && !tr.selectionSet && !released) return set;
   const blocks = new Map<number, ProseNode>();
   const collect = (from: number, to: number) => {
     for (const [position, block] of blocksIn(state.doc, from, to)) blocks.set(position, block);
@@ -288,10 +294,12 @@ function apply(
       });
     });
   }
-  if (tr.selectionSet) {
-    const before = oldState.selection;
-    collect(tr.mapping.map(before.from, -1), tr.mapping.map(before.to, 1));
-    collect(state.selection.from, state.selection.to);
+  // While the button is held the source shown stays as it was; on release,
+  // and for any other move, the blocks showing source and the blocks the
+  // selection's ends are in now are read again.
+  if ((tr.selectionSet && !pointerHeld(tr, oldState)) || released) {
+    for (const live of next.find(undefined, undefined, (spec) => spec.noto === 'marks-live')) collect(live.from, live.to);
+    for (const end of selectionEnds(state)) collect(end, end);
   }
   return blocks.size > 0 ? scan(state, next, blocks, kinds) : next;
 }

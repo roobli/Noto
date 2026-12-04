@@ -28,12 +28,17 @@
  * rather than generated content because a widget can be placed at an exact
  * position rather than at the edge of an element, and because it is a
  * decoration either way and so can never reach the saved file.
+ *
+ * A range reveals the span each of its ends is in, and while the mouse button
+ * is held nothing changes at all (`pointer-hold.ts`): the reveal used to drop
+ * the moment a drag began, and the text slid under the pointer mid-drag.
  */
 
 import { Plugin, PluginKey, type EditorState } from 'prosemirror-state';
 import type { Mark, Node as ProseNode } from 'prosemirror-model';
-import { Decoration, DecorationSet } from 'prosemirror-view';
+import { Decoration, DecorationSet, type EditorView } from 'prosemirror-view';
 import { INLINE_DELIMITERS } from '../../../shared/markdown/v3/syntax';
+import { pointerHeld, pointerReleased, selectionEnds } from './pointer-hold';
 
 export const activeNodeKey = new PluginKey<DecorationSet>('noto-active-node');
 
@@ -108,12 +113,17 @@ export function containingMarkRanges(state: EditorState, position: number): Mark
  * technology, because the delimiter is a drawing of syntax rather than content
  * anyone needs read to them.
  */
-function delimiter(text: string, edge: 'open' | 'close'): HTMLElement {
+/** The delimiters drawn and still in a page, a handful at most, so the selection can be drawn over them without searching the page. */
+const drawn = new Set<HTMLElement>();
+
+function delimiter(text: string, edge: 'open' | 'close', at: number): HTMLElement {
   const element = document.createElement('span');
+  drawn.add(element);
   element.className = 'noto-syntax';
-  // Which side of the span it stands on, for the caret drawn beside it
-  // (`mark-boundary.ts`).
+  // Which side of the span it stands on, and where, for the caret drawn beside
+  // it (`mark-boundary.ts`) and for the selection drawn over it.
   element.dataset.edge = edge;
+  element.dataset.at = String(at);
   element.textContent = text;
   element.spellcheck = false;
   element.contentEditable = 'false';
@@ -154,6 +164,61 @@ export function revealedRange(state: EditorState, position: number): MarkRange |
   return innermost && !isBareLink(state, innermost) ? innermost : null;
 }
 
+/**
+ * The delimited span with an edge of the given kind at `at`: the one a press
+ * on a delimiter drawn there means, rather than a neighbour that touches the
+ * same position, as `` `x` `` does right after `**bolder**`.
+ */
+export function delimitedRangeAt(state: EditorState, at: number, edge: 'open' | 'close'): MarkRange | null {
+  const ranges = containingMarkRanges(state, at).filter((range) =>
+    DELIMITERS[range.mark.type.name] !== undefined && (edge === 'open' ? range.from === at : range.to === at));
+  const innermost = innermostRange(ranges);
+  return innermost && !isBareLink(state, innermost) ? innermost : null;
+}
+
+/**
+ * The spans whose delimiters the selection shows: the one each end is in, as a
+ * caret there would show it. A range that starts inside a bold run keeps its
+ * `**`; one that takes the run whole from outside shows none, as in Typora.
+ */
+export function revealedRanges(state: EditorState): MarkRange[] {
+  const ranges: MarkRange[] = [];
+  for (const end of selectionEnds(state)) {
+    const range = revealedRange(state, end);
+    if (range && !ranges.some((seen) => seen.from === range.from && seen.to === range.to)) ranges.push(range);
+  }
+  return ranges;
+}
+
+/**
+ * The `side` of each delimiter, so that delimiters sharing a position are drawn
+ * in the order the source writes them. One span alone opens on -1 (the caret
+ * at its start stands after the `**`) and closes on 1 (before them). Where two
+ * revealed spans meet, `**bold**` right before `` `code` `` or a bold run
+ * ending a link, a widget's side is also its place in the row: what closes
+ * there comes first, the inner span before the outer, then what opens there,
+ * the outer before the inner.
+ */
+export function delimiterSides(ranges: readonly MarkRange[]): Array<{ open: number; close: number }> {
+  const sides = ranges.map(() => ({ open: -1, close: 1 }));
+  const size = (index: number) => ranges[index]!.to - ranges[index]!.from;
+  const positions = new Set(ranges.flatMap((range) => [range.from, range.to]));
+  for (const position of positions) {
+    const closes = ranges.flatMap((range, index) => (range.to === position ? [index] : []))
+      .sort((a, b) => size(a) - size(b));
+    const opens = ranges.flatMap((range, index) => (range.from === position ? [index] : []))
+      .sort((a, b) => size(b) - size(a));
+    if (closes.length + opens.length < 2) continue;
+    if (opens.length === 0) closes.forEach((index, order) => { sides[index]!.close = order + 1; });
+    else if (closes.length === 0) opens.forEach((index, order) => { sides[index]!.open = order - opens.length; });
+    else {
+      closes.forEach((index, order) => { sides[index]!.close = order - closes.length; });
+      opens.forEach((index, order) => { sides[index]!.open = order + 1; });
+    }
+  }
+  return sides;
+}
+
 function holdsInlineHtml(textblock: ProseNode): boolean {
   let found = false;
   textblock.forEach((child) => { if (child.type.name === 'inline_html') found = true; });
@@ -161,7 +226,7 @@ function holdsInlineHtml(textblock: ProseNode): boolean {
 }
 
 function activeDecorations(state: EditorState): DecorationSet {
-  const { from, to, empty } = state.selection;
+  const { from, to } = state.selection;
   const decorations: Decoration[] = [];
 
   // Only the blocks the selection actually touches are visited. Scanning every
@@ -207,29 +272,49 @@ function activeDecorations(state: EditorState): DecorationSet {
     }
   }
 
-  /*
-   * Only for a collapsed selection.
-   *
-   * With a range selected the reader is operating on the text rather than
-   * editing inside one span, and inserting delimiters into a highlighted run
-   * shifts the very thing they are looking at.
-   */
-  if (empty) {
-    const innermost = revealedRange(state, from);
-    if (innermost) {
-      const spec = DELIMITERS[innermost.mark.type.name];
-      decorations.push(
-        // `ignoreSelection` keeps the caret out of the widget entirely, so
-        // arrow keys step over a delimiter rather than into it.
-        Decoration.widget(innermost.from, () => delimiter(spec.open, 'open'),
-          { side: -1, marks: [], ignoreSelection: true }),
-        Decoration.widget(innermost.to, () => delimiter(spec.close(innermost.mark), 'close'),
-          { side: 1, marks: [], ignoreSelection: true }),
-      );
-    }
-  }
+  // The span each end of the selection is in.
+  const revealed = revealedRanges(state);
+  const sides = delimiterSides(revealed);
+  revealed.forEach((range, index) => {
+    const spec = DELIMITERS[range.mark.type.name];
+    const side = sides[index]!;
+    const open = spec.open;
+    const close = spec.close(range.mark);
+    decorations.push(
+      // `ignoreSelection` keeps the caret out of the widget entirely, so
+      // arrow keys step over a delimiter rather than into it. `relaxedSide`
+      // lets the browser's selection stand on either side of it: a press just
+      // past a closing `**` is the caret's own position on the other side of
+      // the widget, and without it the editor put the selection back on its
+      // own side mid-press, which ended the drag before it began. The key lets
+      // the same delimiter stay the same element while the caret moves in its
+      // span, rather than being drawn again on every step; the side is in it
+      // because a kept widget keeps the side it was drawn with.
+      Decoration.widget(range.from, () => delimiter(open, 'open', range.from),
+        { side: side.open, marks: [], ignoreSelection: true, relaxedSide: true, key: `delim:open:${range.from}:${side.open}:${open}` }),
+      Decoration.widget(range.to, () => delimiter(close, 'close', range.to),
+        { side: side.close, marks: [], ignoreSelection: true, relaxedSide: true, key: `delim:close:${range.to}:${side.close}:${close}` }),
+    );
+  });
 
   return DecorationSet.create(state.doc, decorations);
+}
+
+/**
+ * A delimiter inside the selection is drawn as selected. It is not text, so the
+ * browser's own highlight skips it and left a gap in the middle of the run.
+ */
+function markSelected(view: EditorView): void {
+  const { from, to } = view.state.selection;
+  for (const element of drawn) {
+    if (!element.isConnected) {
+      drawn.delete(element);
+      continue;
+    }
+    if (!view.dom.contains(element)) continue;
+    const at = Number(element.dataset.at);
+    element.classList.toggle('is-selected', from < at && at < to);
+  }
 }
 
 export function activeNodePlugin(): Plugin<DecorationSet> {
@@ -237,11 +322,25 @@ export function activeNodePlugin(): Plugin<DecorationSet> {
     key: activeNodeKey,
     state: {
       init: (_config, state) => activeDecorations(state),
-      apply: (transaction, previous, _oldState, newState) =>
-        (transaction.docChanged || transaction.selectionSet ? activeDecorations(newState) : previous),
+      apply: (transaction, previous, oldState, newState) => {
+        if (!transaction.docChanged && !transaction.selectionSet && !pointerReleased(transaction)) return previous;
+        // While the button is held, what was shown when the press began stays:
+        // source appearing or going mid-drag moves the words under the pointer.
+        if (!transaction.docChanged && pointerHeld(transaction, oldState)) return previous;
+        return activeDecorations(newState);
+      },
     },
     props: {
       decorations: (state) => activeNodeKey.getState(state),
+    },
+    view(view) {
+      markSelected(view);
+      return {
+        update(next, before) {
+          if (next.state.selection.eq(before.selection) && activeNodeKey.getState(next.state) === activeNodeKey.getState(before)) return;
+          markSelected(next);
+        },
+      };
     },
   });
 }

@@ -74,6 +74,7 @@ import { EDITOR_COMMANDS, insertTable, notoKeymap } from './keymap';
 import { sortTasks, toggleTaskStatus, type TaskStampOptions } from './todo-manager';
 import { activeNodePlugin } from './active-node-plugin';
 import { markBoundaryPlugin } from './mark-boundary';
+import { pointerHoldPlugin } from './pointer-hold';
 import { viewportLayoutPlugin } from './viewport-layout';
 import { mergeStubAwareNodeViews, stubbingEnabled, viewportStubPlugin } from './viewport-stub';
 import { taskClickPlugin, taskStampPlugin } from './task-click';
@@ -478,6 +479,9 @@ export class NotoEditor implements NotoEditorPort {
       // Ahead of the keymap, which would take the arrow that steps across a
       // revealed delimiter as an ordinary move.
       markBoundaryPlugin(this.options.mac),
+      // Whether a press is held, so the inline source shown does not change
+      // under a drag (`pointer-hold.ts`).
+      pointerHoldPlugin(),
       // Ahead of the keymap too: an arrow toward a picture goes into its source.
       imageSourcePlugin(),
       ...notoKeymap({
