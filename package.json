@@ -2,7 +2,7 @@
   "name": "noto",
   "productName": "Noto",
   "desktopName": "noto.desktop",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "license": "AGPL-3.0-only",
   "private": true,
   "description": "Noto, a Markdown editor that keeps your file byte for byte",

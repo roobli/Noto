@@ -9,6 +9,19 @@ How releases are made, and what each channel receives, is in
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-05
+
+Noto now installs the way each system's own apps do: a disk image on macOS,
+a setup wizard that lets you choose the folder (or a portable zip) on
+Windows, and an AppImage beside the deb and rpm on Linux. On Windows the
+wizard replaces the copy Squirrel installed for `0.1.1` and keeps your
+settings; Settings → Updates in `0.1.1` already opens it. Moving around a
+note no longer needs the rail: Go to Heading opens over the page, a quiet
+outline sits at its right edge, a two-finger swipe goes back and forward on
+a Mac, and the status bar shows the way you came as marks. Diagrams move to
+Mermaid 12 and fit the column, and selecting inside bold or code with the
+mouse takes exactly what you drag over. Like `0.1.1`, unsigned.
+
 ### Added
 
 - **The installers each system's users expect.**
@@ -33,6 +46,9 @@ How releases are made, and what each channel receives, is in
 - **Command-[ and Command-] are the page width everywhere,** a list
   included. In a list they used to indent the item instead; a list item,
   numbered, bulleted or a task, is indented with Tab and Shift-Tab.
+- **A horizontal rule is a fine line that fades at both ends,** rather than
+  a heavy bar. Selected, it takes the accent; an exported page draws it the
+  same way.
 
 ### Fixed
 
@@ -51,6 +67,18 @@ How releases are made, and what each channel receives, is in
 - **A long code block whose lines wrap ends at its last line.** Its line
   numbers drifted rows above their lines and left blank rows under the
   block that the caret could not reach.
+- **A sidenote in a table cell sits in the page's margin, beside its row.**
+  It used to float inside the table's sideways scroller and widen the
+  table. Notes that would overlap now step down one below the other.
+- **On Windows and Linux, the words Find opens with are selected,** so the
+  next letter typed replaces them. It used to go after them, and the search
+  ran for both.
+- **Quick presses of Zoom Out land where they should.** On a busy machine,
+  eight presses could stop at 67% instead of 50%.
+- **Ask the Vault takes the keys when it is opened from the guide, the
+  palette or a command,** however long the folder's memory takes to answer.
+  On a slow machine or a large folder the field appeared after Noto had
+  stopped waiting for it, and the keys stayed on the button pressed.
 
 ## [0.1.1] - 2026-11-19
 
@@ -1222,7 +1250,8 @@ The first release with downloadable builds for macOS, Windows and Linux.
   to link a note.
 - An optional loopback-only remote control for scripts on the same machine.
 
-[Unreleased]: https://github.com/roobli/Noto/compare/v0.1.1...main
+[Unreleased]: https://github.com/roobli/Noto/compare/v0.1.2...main
+[0.1.2]: https://github.com/roobli/Noto/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/roobli/Noto/compare/v0.1.0...v0.1.1
 [0.0.3]: https://github.com/roobli/Noto/compare/v0.0.1...v0.0.3
 [0.0.2-alpha.114]: https://github.com/roobli/Noto/compare/v0.0.2-alpha.113...v0.0.2-alpha.114

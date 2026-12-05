@@ -41,7 +41,7 @@ The four states below come from the packaged build in the light theme.
 ## Project status
 
 Noto is usable and under active development. The current formal release is
-`v0.1.1` (19 November 2026), on the Stable channel; the first release outside
+`v0.1.2` (5 December 2026), on the Stable channel; the first release outside
 alpha was `v0.0.3`. Releases are unsigned by choice: macOS builds are ad-hoc signed and not
 notarized, and the Windows installer is not code-signed.
 Signing comes in a later release: an Apple Developer ID with notarization on
@@ -51,9 +51,9 @@ The honest summary of where it stands is worth reading before you depend on
 it.
 
 All three platforms are now verified the same way: the packaged application is
-built and then driven through its real interface, and the whole suite of 440
-end-to-end tests in 129 files runs on macOS, Windows and Linux on every pull
-request, alongside 3,345 unit tests in 244 files. Windows was unproven until the run that proved it,
+built and then driven through its real interface, and the whole suite of 444
+end-to-end tests in 131 files runs on macOS, Windows and Linux on every pull
+request, alongside 3,368 unit tests in 247 files. Windows was unproven until the run that proved it,
 which is also the run that found two faults nobody could have read out of the
 code: every plugin came up needing recovery because a durability step that
 only POSIX has was being treated as a failure, and the remote control refused
@@ -71,13 +71,13 @@ numbers are below.
 
 Builds for macOS, Windows and Linux are on the
 [releases page](https://github.com/roobli/Noto/releases). Each release carries
-the downloads listed below. From the release after `v0.1.1`, each system
-gets the form its users expect: a disk image on macOS, a setup wizard that lets
-you choose the folder (or a portable zip) on Windows, and a deb, an rpm or an
-AppImage on Linux. `v0.1.1` itself shipped zips for macOS and Squirrel's
+the downloads listed below. From `v0.1.2`, each system gets the form its
+users expect: a disk image on macOS, a setup wizard that lets you choose the
+folder (or a portable zip) on Windows, and a deb, an rpm or an AppImage on
+Linux. Releases up to `v0.1.1` shipped zips for macOS and Squirrel's
 `NotoSetup-<version>.exe` for Windows.
 
-**First open:** `v0.1.1` is unsigned, so each OS warns once on a fresh
+**First open:** `v0.1.2` is unsigned, so each OS warns once on a fresh
 download. That is expected, not a broken build. On macOS, Gatekeeper blocks a
 double-click on the first open; on Windows, SmartScreen asks once (*More info ->
 Run anyway*). Follow [`docs/install.md`](docs/install.md) (short, per
@@ -319,7 +319,7 @@ of a second. These are slower than the `v0.0.4` run on `macos-14`
 ([run](https://github.com/roobli/Noto/actions/runs/41792551432)), which opened
 the 8 MB note in 884 ms. Two things changed at once: GitHub retired `macos-14`
 on 2 November, so every run since is on a different runner image, and
-`0.1.0` and `0.1.1` draw more of the page as Typora does (formulas, pictures,
+`0.1.0` and later releases draw more of the page as Typora does (formulas, pictures,
 timelines, wide tables, emoji and coloured words), which is more work per
 block. The two have not been measured apart. On 29 September the same 8 MB document took ten seconds
 to open, 86 ms a keystroke and three seconds to save
