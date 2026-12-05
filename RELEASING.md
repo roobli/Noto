@@ -24,9 +24,11 @@ particular none exists only to raise the nesting cap.
 4. The release workflow creates the GitHub release from the tag. A version
    with a prerelease component is flagged prerelease and never Latest; nobody
    sets that flag by hand. It then builds and attaches the installers and the
-   update metadata on every platform: on macOS one zip for Apple silicon and
-   one for Intel, both listed in a single `latest-mac.yml` so each Mac's
-   updater takes its own. The benchmark workflow runs on the same tag and
+   update metadata on every platform: on macOS a disk image and a zip for
+   Apple silicon and for Intel, the two zips listed in a single
+   `latest-mac.yml` so each Mac's updater takes its own; on Windows the setup
+   wizard, which `latest.yml` names, and the portable zip; on Linux the deb,
+   the rpm and the AppImage. The benchmark workflow runs on the same tag and
    reports open, keystroke, post-type idle lag and save for the packaged build.
 5. The workflow writes the release body from that version's changelog
    section, with relative links pointed at the files as of the tag. While

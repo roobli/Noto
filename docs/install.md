@@ -2,7 +2,7 @@
 
 Download builds from the
 [releases page](https://github.com/roobli/Noto/releases). The current release
-is `v0.1.1` (19 November 2026); the first outside alpha was `v0.0.3`. Alphas
+is `v0.1.2` (5 December 2026); the first outside alpha was `v0.0.3`. Alphas
 between releases are labelled.
 
 Each system gets the form its users expect: a disk image on macOS, a setup

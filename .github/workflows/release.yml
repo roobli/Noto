@@ -1,8 +1,9 @@
 # Native installers for a tagged version.
 #
 # The archives on a release are built wherever the tag was made; these are the
-# installers, and each one has to be built on the platform it installs on:
-# Squirrel needs Windows, `dpkg` and `rpmbuild` need Linux. They are attached
+# installers, and each one is built on the platform it installs on: the
+# Windows package, its setup wizard and portable zip on Windows, `dpkg` and
+# `rpmbuild` on Linux, the disk images beside the signed Mac apps. They are attached
 # to the release the tag already carries rather than replacing it, so a release
 # gains its installers a few minutes after it is published.
 #
