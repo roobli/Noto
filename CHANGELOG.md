@@ -36,6 +36,8 @@ How releases are made, and what each channel receives, is in
 
 ### Fixed
 
+- **Escape right after Y in the Review queue goes back to the list and stays there.**
+  When the link was still being written, its answer arrived after Escape and put the finished queue back on screen, so the list and its counts did not come back.
 - **A key pressed as the command palette, Search, or a save dialog appears goes to it.**
   Each took the focus only after it was drawn, so a key typed in that moment went to the note: the first letter of a command landed in the text, and an Enter meant for the save dialog broke the line.
 - **The outline follows a scroll that comes right after typing.**
