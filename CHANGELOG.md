@@ -11,6 +11,8 @@ How releases are made, and what each channel receives, is in
 
 ### Added
 
+- **The installers each system's users expect.**
+  On macOS, a disk image: open it and drag Noto onto the Applications folder beside it. On Windows, a setup wizard in place of Squirrel's silent install, in the language Windows uses for its own dialogs: Welcome, the license, for you or for everyone, a destination folder you choose (another drive included, and kept for later upgrades), and Finish with Run Noto, with Start menu and desktop shortcuts and an entry under Settings → Apps; it removes a Squirrel copy of 0.1.x, folder and all, and keeps your settings. Also a portable zip for Windows, whose `data` folder beside `Noto.exe` holds that copy's settings, and an AppImage for Linux beside the deb and rpm. Noto is offered under Open With for Markdown files; on macOS and Windows that does not take them from the app you already open them with, and on Linux a default you set yourself stays. The in-app updater opens the download that fits the copy you run.
 - **Two-finger swipe back and forward on a Mac trackpad.**
   Swiping with two fingers goes back and forward along the notes you have read, through macOS's own swipe tracker, so it feels and decides like Safari or Chrome and follows System Settings > Trackpad > Swipe between pages. A round cue comes in at the edge of the page as you swipe. Over a wide table, diagram or code line that scrolls sideways, and over a sheet such as Quick Open, the gesture stays with what is under your fingers. The tracker sits in a small native module that only acts when a horizontal gesture begins; scrolling and typing are untouched. macOS only for now.
 - **Multi-line `Tab` and `Shift+Tab` indentation inside code blocks and Source Code Mode.**
@@ -34,6 +36,8 @@ How releases are made, and what each channel receives, is in
 
 ### Fixed
 
+- **Escape right after Y in the Review queue goes back to the list and stays there.**
+  When the link was still being written, its answer arrived after Escape and put the finished queue back on screen, so the list and its counts did not come back.
 - **A key pressed as the command palette, Search, or a save dialog appears goes to it.**
   Each took the focus only after it was drawn, so a key typed in that moment went to the note: the first letter of a command landed in the text, and an Enter meant for the save dialog broke the line.
 - **The outline follows a scroll that comes right after typing.**

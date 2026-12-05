@@ -119,6 +119,7 @@ export function preferredAssetUrl(
   release: GithubReleaseSummary,
   platform: NodeJS.Platform,
   arch: string,
+  options: { readonly portable?: boolean } = {},
 ): string | null {
   const names = release.assets.map((asset) => asset.name.toLowerCase());
   const pick = (...predicates: ((name: string) => boolean)[]): string | null => {
@@ -131,21 +132,30 @@ export function preferredAssetUrl(
 
   if (platform === 'darwin') {
     const arm = arch === 'arm64';
+    const forArch = (name: string) => (arm ? name.includes('arm64') : name.includes('x64'));
     return pick(
-      (name) => name.includes('macos') && name.endsWith('.zip') && (arm ? name.includes('arm64') : name.includes('x64')),
-      (name) => name.includes('darwin') && name.endsWith('.zip') && (arm ? name.includes('arm64') : name.includes('x64')),
+      // The disk image first: it is what a Mac user expects to open.
+      (name) => name.includes('macos') && name.endsWith('.dmg') && forArch(name),
+      (name) => name.includes('macos') && name.endsWith('.zip') && forArch(name),
+      (name) => name.includes('darwin') && name.endsWith('.zip') && forArch(name),
       // Apple silicon can run an Intel build under Rosetta; an Intel Mac cannot
       // run an arm64 one, so it gets the release page rather than a dead zip.
       (name) => name.endsWith('.zip') && name.includes('mac') && (arm || !name.includes('arm64')),
     );
   }
   if (platform === 'win32') {
+    // A portable Noto is updated by the next portable zip, unpacked where it is.
+    if (options.portable) return pick((name) => name.includes('windows') && name.endsWith('-portable.zip'));
     return pick(
+      (name) => name.endsWith('-setup.exe'),
+      // Squirrel's installer, on releases up to 0.1.1.
       (name) => name.startsWith('notosetup') && name.endsWith('.exe'),
       (name) => name.endsWith('.exe') && !name.includes('unblock'),
     );
   }
-  // Linux: prefer deb on Debian-like guesses; rpm otherwise. Fallback either.
+  // Linux: an AppImage is replaced by the next AppImage; an installed Noto
+  // gets the deb, or the rpm when there is no deb.
+  if (options.portable) return pick((name) => name.endsWith('.appimage'));
   return pick(
     (name) => name.endsWith('.deb'),
     (name) => name.endsWith('.rpm'),

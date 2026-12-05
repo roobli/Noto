@@ -48,9 +48,11 @@ to `v0.0.2-alpha.109` until this rule and the integrity workflow below landed.
 
 | Platform | Auto download / install | Fallback |
 | -------- | ----------------------- | -------- |
-| macOS (packaged zip) | `electron-updater` via `latest-mac.yml` | Open the release zip |
-| Windows (Squirrel) | `RELEASES` + `.nupkg`, plus `latest.yml` | Open `NotoSetup.exe` |
+| macOS | `electron-updater` via `latest-mac.yml` (the zips) | Open the release disk image |
+| Windows, installed | `electron-updater` via `latest.yml` (the setup wizard) | Open `…-windows-x64-setup.exe` |
+| Windows, portable zip | Check only | Open the portable zip |
 | Linux (deb / rpm) | Check only | Open the matching package from the release |
+| Linux (AppImage) | Check only | Open the AppImage |
 
 Unpackaged (dev) builds can check the channel; they do not replace themselves.
 
@@ -64,12 +66,15 @@ as Latest, which is what GitHub's "latest release" and `electron-updater` read.
 
 The release workflow then attaches, per platform build:
 
-1. The usual installers (`*.zip`, `NotoSetup.exe`, `*.deb`, `*.rpm`).
-2. Squirrel feed files (`RELEASES`, `*.nupkg`) on Windows.
-3. `latest-mac.yml` / `latest.yml` from `scripts/write-update-metadata.mjs`.
+1. The installers (`*.dmg` and `*.zip` for macOS, `*-setup.exe` and
+   `*-portable.zip` for Windows, `*.deb`, `*.rpm` and `*.AppImage`).
+2. `latest-mac.yml` / `latest.yml` from `scripts/write-update-metadata.mjs`.
+
+Releases up to `v0.1.1` attached Squirrel's `RELEASES` and `.nupkg` instead of
+a setup wizard; a Noto that old opens the setup wizard from a newer release.
 
 No `GH_TOKEN` is required inside the app for public releases. CI uses
 `secrets.GITHUB_TOKEN` only to upload artifacts to the tag's release.
 
-Publish discovery for `electron-updater` also lists `build.publish` in
-`package.json` (`provider: github`, `owner: roobli`, `repo: Noto`).
+`electron-updater` is pointed at the repository in code (`setFeedURL` in
+`src/main/updates/app-updater.ts`), not by a `build.publish` key.

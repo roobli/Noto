@@ -3,8 +3,8 @@
  *
  * Forge does not emit `latest-mac.yml` / `latest.yml`. Without them,
  * electron-updater cannot download from GitHub Releases on macOS / generic
- * Windows. Squirrel's own `RELEASES` + `.nupkg` cover Windows auto-update when
- * those files are attached to the release (see release.yml).
+ * Windows. `latest.yml` points at the setup wizard, `latest-mac.yml` at the
+ * zips (see release.yml).
  *
  * Usage: node scripts/write-update-metadata.mjs <upload-dir>
  */

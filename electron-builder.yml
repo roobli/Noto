@@ -1,0 +1,83 @@
+# The installers people download, wrapped around the app Forge has packaged.
+#
+# `scripts/make-installers.mjs` runs Forge first (asar, fuses, the native
+# swipe bridge, the macOS signature) and hands each packaged app to
+# electron-builder as `prepackaged`, so nothing here packages, rebuilds a
+# module or signs a Mac app. What it adds is the form each system's users
+# expect: a disk image to drag into Applications on macOS, a setup wizard and
+# a portable zip on Windows, and an AppImage beside the deb and rpm on Linux.
+appId: dev.lr00rl.noto
+productName: Noto
+directories:
+  buildResources: resources/installer
+  output: out/make/installers
+npmRebuild: false
+# The update feed files are written once, when a release is assembled
+# (`scripts/write-update-metadata.mjs`), from the files actually attached.
+publish: null
+
+mac:
+  # The mounted volume's icon. Forge signed the app already; the disk image
+  # only carries it.
+  icon: resources/icon/noto.icns
+  identity: null
+  notarize: false
+dmg:
+  artifactName: Noto-${version}-macos-${arch}.${ext}
+  title: Noto ${version}
+  sign: false
+  background: resources/installer/dmg-background.png
+  iconSize: 96
+  window:
+    width: 540
+    height: 380
+  # Centres, in points; `scripts/make-installer-art.cjs` draws the arrow
+  # between them.
+  contents:
+    - x: 150
+      y: 190
+    - x: 390
+      y: 190
+      type: link
+      path: /Applications
+
+win:
+  icon: resources/icon/noto.ico
+  # The portable zip. The setup wizard names itself under `nsis`.
+  artifactName: Noto-${version}-windows-${arch}-portable.${ext}
+nsis:
+  artifactName: Noto-${version}-windows-${arch}-setup.${ext}
+  # The wizard: Welcome, the license, for this user or for everyone, the
+  # folder (D:\Apps picks D:\Apps\Noto), progress, and Finish with Run Noto.
+  oneClick: false
+  # In the language Windows shows its own dialogs in (electron-builder's
+  # default, stated here); Noto itself is in English.
+  multiLanguageInstaller: true
+  perMachine: false
+  allowElevation: true
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: always
+  createStartMenuShortcut: true
+  shortcutName: Noto
+  runAfterFinish: true
+  license: LICENSE
+  installerIcon: resources/icon/noto.ico
+  uninstallerIcon: resources/icon/noto.ico
+  installerSidebar: resources/installer/windows-sidebar.bmp
+  uninstallerSidebar: resources/installer/windows-sidebar.bmp
+  # Also "Open with" for Markdown, without taking the files from the app a
+  # reader already opens them with (electron-builder's own fileAssociations
+  # sets the default), and the removal of a Squirrel install of 0.1.x.
+  include: resources/installer/windows.nsh
+  # Settings, history and plugins stay in %APPDATA%\Noto when Noto is
+  # removed, as they do for a reinstall.
+  deleteAppDataOnUninstall: false
+
+linux:
+  executableName: noto
+  icon: resources/icon/noto.png
+  category: Office
+  synopsis: Markdown editor
+  mimeTypes: [text/markdown]
+appImage:
+  artifactName: Noto-${version}-linux-${arch}.${ext}

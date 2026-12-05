@@ -22,6 +22,8 @@ export interface AppUpdaterOptions {
   readonly logger: StructuredLogger;
   readonly getChannel: () => UpdateChannelV1;
   readonly getAutoDownload: () => boolean;
+  /** Running from the portable zip or an AppImage, whose update is the same form again. */
+  readonly portable?: boolean;
 }
 
 export class AppUpdater {
@@ -157,7 +159,7 @@ export class AppUpdater {
   async openRelease(): Promise<UpdateStatusV1> {
     const release = this.available;
     const url = release
-      ? (preferredAssetUrl(release, process.platform, process.arch) ?? release.htmlUrl)
+      ? (preferredAssetUrl(release, process.platform, process.arch, { portable: this.options.portable }) ?? release.htmlUrl)
       : `https://github.com/${UPDATE_GITHUB.owner}/${UPDATE_GITHUB.repo}/releases`;
     await shell.openExternal(url);
     // Keep "available" so the pane still says what was found; opening is not failure.

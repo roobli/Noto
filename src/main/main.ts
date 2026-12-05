@@ -54,6 +54,7 @@ import { installApplicationMenu, sendPasteText } from './workspace/menu';
 import { registerWorkspaceHandlers } from './workspace/register-workspace-handlers';
 import { registerAssetHandlers } from './workspace/register-asset-handlers';
 import { AppUpdater } from './updates/app-updater';
+import { portableDataDirectory, runsPortable } from './portable';
 import { registerUpdateHandlers } from './updates/register-update-handlers';
 import { useSha256 } from '../shared/sha256';
 import { nativeSha256 } from './native-sha256';
@@ -100,6 +101,21 @@ const isDirectory = (candidate: string): boolean => {
     return false;
   }
 };
+
+/*
+ * The portable zip's `data` folder beside Noto.exe holds this Noto's settings
+ * (`portable.ts`). Set before anything reads the user data path, the single
+ * instance lock included; an explicit --user-data-dir still wins.
+ */
+const portableInput = {
+  execPath: process.execPath,
+  platform: process.platform,
+  packaged: app.isPackaged,
+  isDirectory,
+  appImage: process.env.APPIMAGE,
+};
+const portableData = explicitUserData ? null : portableDataDirectory(portableInput);
+if (portableData) app.setPath('userData', portableData);
 
 /**
  * A folder named on the command line, as `noto ~/notes`.
@@ -460,6 +476,7 @@ async function run(): Promise<void> {
     logger,
     getChannel: () => settings.current().updateChannel,
     getAutoDownload: () => settings.current().autoDownloadUpdates,
+    portable: runsPortable(portableInput),
   });
   session = new WorkspaceSession(
     createStore, recent, () => editorWindow, logger, recentFolders,

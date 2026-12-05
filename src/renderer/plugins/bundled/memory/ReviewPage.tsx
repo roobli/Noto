@@ -262,11 +262,27 @@ function QueueView({ host, queue, setQueue, onDone }: {
 
   useEffect(() => { card.current?.focus(); }, []);
 
+  /*
+   * Set once the queue is left, by Escape or ‹ Review, or once the page is
+   * gone. An answer still on its way back then leaves the queue alone: Escape
+   * pressed while a link was being written took the page back to the list,
+   * and the link's answer, landing after it, put the finished queue back on
+   * screen in its place.
+   */
+  const left = useRef(false);
+  useEffect(() => {
+    left.current = false;
+    return () => { left.current = true; };
+  }, []);
+  const leave = (words: Status) => { left.current = true; onDone(words); };
+
   /** On to the next one, fetching the next page when this one is used up (`review-queue.ts`). */
   const next = async (gone: boolean) => {
+    if (left.current) return;
     const { queue: moved, fetch } = step(queue, gone);
     if (fetch === null) { setQueue(moved); return; }
     const page = await review.ask({ kind: 'suggestions', type: queue.kind, offset: fetch, limit: PAGE });
+    if (left.current) return;
     if (page.state === 'ok' && page.value && page.value.items.length > 0) {
       setQueue({ kind: queue.kind, items: page.value.items, total: page.value.total, index: 0, fetched: fetch + page.value.items.length });
     } else setQueue(moved);
@@ -277,6 +293,7 @@ function QueueView({ host, queue, setQueue, onDone }: {
     setBusy(true);
     const answer = await review.ask({ kind: 'link', type: queue.kind, ids: [item.id] });
     setBusy(false);
+    if (left.current) return;
     if (answer.state === 'ok' && answer.value) {
       setStatus({ text: linkWords(answer.value, 1), undo: answer.value.linked.length > 0 });
       if (answer.value.linked.length > 0 || answer.value.outdated.length > 0) await next(true);
@@ -288,6 +305,7 @@ function QueueView({ host, queue, setQueue, onDone }: {
     setBusy(true);
     const answer = await review.ask({ kind: 'dismiss', type: queue.kind, ids: [item.id] });
     setBusy(false);
+    if (left.current) return;
     if (answer.state !== 'ok' || !answer.value) { setStatus({ text: answer.error ?? 'It could not be put aside.', undo: false }); return; }
     // Moved on only once it is kept, or is no longer suggested at all.
     if (answer.value.count > 0) { setStatus({ text: 'It will not be suggested again.', undo: false }); await next(true); }
@@ -308,7 +326,7 @@ function QueueView({ host, queue, setQueue, onDone }: {
     if (key === 'y') { event.preventDefault(); void link(); }
     else if (key === 'n') { event.preventDefault(); void notThis(); }
     else if (key === 's') { event.preventDefault(); void next(false); }
-    else if (event.key === 'Escape') { event.preventDefault(); onDone(status); }
+    else if (event.key === 'Escape') { event.preventDefault(); leave(status); }
   };
 
   const title = KINDS.find((entry) => entry.kind === queue.kind)?.title ?? '';
@@ -316,7 +334,7 @@ function QueueView({ host, queue, setQueue, onDone }: {
     <div className="review-page review-queue" data-testid="review-queue" ref={card} tabIndex={-1} onKeyDown={keys}
       role="group" aria-label={item ? `${title}: ${position} of ${queue.total}` : title}>
       <div className="review-queue-head">
-        <button type="button" className="review-text-button" title="Back to Review (Esc)" onClick={() => onDone(status)} aria-keyshortcuts="Escape">‹ Review</button>
+        <button type="button" className="review-text-button" title="Back to Review (Esc)" onClick={() => leave(status)} aria-keyshortcuts="Escape">‹ Review</button>
       </div>
       <h3 className="memory-heading review-queue-title">
         <span>{title}</span>
