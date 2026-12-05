@@ -50,6 +50,9 @@ nsis:
   # The wizard: Welcome, the license, for this user or for everyone, the
   # folder (D:\Apps picks D:\Apps\Noto), progress, and Finish with Run Noto.
   oneClick: false
+  # In the language Windows shows its own dialogs in (electron-builder's
+  # default, stated here); Noto itself is in English.
+  multiLanguageInstaller: true
   perMachine: false
   allowElevation: true
   allowToChangeInstallationDirectory: true
@@ -62,19 +65,13 @@ nsis:
   uninstallerIcon: resources/icon/noto.ico
   installerSidebar: resources/installer/windows-sidebar.bmp
   uninstallerSidebar: resources/installer/windows-sidebar.bmp
+  # Also "Open with" for Markdown, without taking the files from the app a
+  # reader already opens them with (electron-builder's own fileAssociations
+  # sets the default), and the removal of a Squirrel install of 0.1.x.
   include: resources/installer/windows.nsh
   # Settings, history and plugins stay in %APPDATA%\Noto when Noto is
   # removed, as they do for a reinstall.
   deleteAppDataOnUninstall: false
-
-# "Open with" for Markdown on Windows. A Markdown app the reader already chose
-# stays the one a double-click opens; Windows keeps that choice per user.
-fileAssociations:
-  - ext: [md, markdown, mdown, mkd]
-    name: Markdown
-    description: Markdown document
-    role: Editor
-    mimeType: text/markdown
 
 linux:
   executableName: noto

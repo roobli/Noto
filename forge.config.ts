@@ -111,14 +111,16 @@ const config: ForgeConfig = {
      * `macos-alias` module does not build on Node 22 arm64.
      */
     new MakerZIP({}, ['darwin']),
-    // Linux: both major package formats rather than picking a side.
+    // Linux: both major package formats rather than picking a side. One main
+    // menu category: with two (it had Office and Utility), some menus list
+    // Noto twice.
     new MakerDeb({
       options: {
         name: 'noto',
         productName: 'Noto',
         genericName: 'Markdown Editor',
         icon: path.resolve(__dirname, 'resources/icon/noto.png'),
-        categories: ['Office', 'Utility'],
+        categories: ['Office'],
         mimeType: ['text/markdown'],
       },
     }, ['linux']),
@@ -128,7 +130,7 @@ const config: ForgeConfig = {
         productName: 'Noto',
         genericName: 'Markdown Editor',
         icon: path.resolve(__dirname, 'resources/icon/noto.png'),
-        categories: ['Office', 'Utility'],
+        categories: ['Office'],
         mimeType: ['text/markdown'],
       },
     }, ['linux']),

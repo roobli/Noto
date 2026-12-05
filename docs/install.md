@@ -101,9 +101,12 @@ installs without asking anything into `%LOCALAPPDATA%\Noto`.
   executable (`chmod +x`) and run it. It needs FUSE, which most desktops
   have; without it, run it with `--appimage-extract-and-run`.
 
-The deb and rpm put Noto in the application menu and register it for
-Markdown files. No code signing is required on typical Linux desktops for
-these packages.
+The deb and rpm put Noto in the application menu and declare it for Markdown
+files, so it is offered under Open With. A default you chose yourself
+(**Open With → Set as default**, or `xdg-mime default typora.desktop
+text/markdown`) stays; on a desktop where nothing was chosen, Linux may pick
+Noto, and the same command sets it back. No code signing is required on
+typical Linux desktops for these packages.
 
 ## In-app updates
 
