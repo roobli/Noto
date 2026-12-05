@@ -67,6 +67,8 @@ test.describe('quick open', () => {
       await invokeMenu(app, 'quick-open');
       await expect(page.getByTestId('quick-tally')).toHaveText('4 notes');
       await page.keyboard.press('Escape');
+      // Shut, so the next Quick Open opens it rather than closing it again.
+      await expect(page.getByTestId('quick-open')).toBeHidden();
       await expect(page.getByTestId('file-tree')).toContainText('release-notes');
 
       // Finder, a shell or another editor: anything that is not Noto.
@@ -78,6 +80,25 @@ test.describe('quick open', () => {
       await expect(page.getByTestId('quick-result').first().locator('.quick-name')).toHaveText('changelog');
       await page.getByTestId('quick-input').fill('release');
       await expect(page.getByTestId('quick-result').locator('.quick-name')).not.toContainText(['release-notes']);
+    } finally {
+      await app.close();
+    }
+  });
+
+  test('closes on Escape even when the note behind has the keys', async () => {
+    // The note just opened can take the keys back while Quick Open is still
+    // coming up, on a slow machine; Escape then reached the note, the sheet
+    // stayed, and the next Quick Open closed it instead of opening it.
+    const { app, page } = await launch('escape-anywhere');
+    try {
+      await invokeMenu(app, 'quick-open');
+      await expect(page.getByTestId('quick-input')).toBeFocused();
+      await page.locator('.canvas-slot:not([hidden]) .ProseMirror').evaluate((editor: HTMLElement) => editor.focus());
+      await expect(page.getByTestId('quick-input')).not.toBeFocused();
+      await page.keyboard.press('Escape');
+      await expect(page.getByTestId('quick-open')).toBeHidden();
+      await invokeMenu(app, 'quick-open');
+      await expect(page.getByTestId('quick-input')).toBeFocused();
     } finally {
       await app.close();
     }
