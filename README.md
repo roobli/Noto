@@ -43,7 +43,7 @@ The four states below come from the packaged build in the light theme.
 Noto is usable and under active development. The current formal release is
 `v0.1.1` (19 November 2026), on the Stable channel; the first release outside
 alpha was `v0.0.3`. Releases are unsigned by choice: macOS builds are ad-hoc signed and not
-notarized, the Windows installer is not code-signed, and there is no dmg.
+notarized, and the Windows installer is not code-signed.
 Signing comes in a later release: an Apple Developer ID with notarization on
 macOS and a code-signing certificate on Windows, and only then is in-app
 install turned back on. See [RELEASING.md](RELEASING.md).
@@ -71,8 +71,11 @@ numbers are below.
 
 Builds for macOS, Windows and Linux are on the
 [releases page](https://github.com/roobli/Noto/releases). Each release carries
-the downloads listed below, as of `v0.1.1`. macOS ships as zips; there is no
-dmg.
+the downloads listed below. From the release after `v0.1.1`, each system
+gets the form its users expect: a disk image on macOS, a setup wizard that lets
+you choose the folder (or a portable zip) on Windows, and a deb, an rpm or an
+AppImage on Linux. `v0.1.1` itself shipped zips for macOS and Squirrel's
+`NotoSetup-<version>.exe` for Windows.
 
 **First open:** `v0.1.1` is unsigned, so each OS warns once on a fresh
 download. That is expected, not a broken build. On macOS, Gatekeeper blocks a
@@ -80,12 +83,11 @@ double-click on the first open; on Windows, SmartScreen asks once (*More info ->
 Run anyway*). Follow [`docs/install.md`](docs/install.md) (short, per
 platform).
 
-On macOS 15 Sequoia and later, double-click `Noto.app` once, click **Done**,
-then open **System Settings -> Privacy & Security** and click **Open Anyway**.
-Or, from the folder that contains `Noto.app`:
+On macOS 15 Sequoia and later, double-click Noto once, click **Done**, then
+open **System Settings -> Privacy & Security** and click **Open Anyway**. Or:
 
 ```sh
-xattr -cr Noto.app && open Noto.app
+xattr -cr /Applications/Noto.app && open /Applications/Noto.app
 ```
 
 Right-click -> Open still works on macOS 14 and older.
@@ -98,11 +100,15 @@ installing itself, from the first release after `v0.0.3` (#329). See
 
 | Platform | Download |
 | --- | --- |
-| macOS, Apple silicon | `Noto-<version>-macos-arm64.zip`: unzip and move `Noto.app` to Applications |
-| macOS, Intel | `Noto-<version>-macos-x64.zip`: the same, for Intel Macs |
-| Windows, x64 | `NotoSetup-<version>.exe` |
+| macOS, Apple silicon | `Noto-<version>-macos-arm64.dmg`: open it and drag Noto to Applications |
+| macOS, Intel | `Noto-<version>-macos-x64.dmg`: the same, for Intel Macs |
+| Windows, x64 | `Noto-<version>-windows-x64-setup.exe`: the setup wizard |
+| Windows, x64, portable | `Noto-<version>-windows-x64-portable.zip`: extract anywhere and run `Noto.exe` |
 | Linux, Debian and Ubuntu, x64 | `noto_<version>_amd64.deb` |
 | Linux, Fedora and openSUSE, x64 | `noto-<version>-1.x86_64.rpm` |
+| Linux, any distribution, x64 | `Noto-<version>-linux-x86_64.AppImage` |
+
+Each release also carries the macOS zips that the in-app updater reads.
 
 ## Getting started
 
@@ -382,8 +388,9 @@ pnpm test:e2e        # run that suite against the packaged app
 pnpm make:release    # installers for the host platform
 ```
 
-`pnpm make:release` produces a zip on macOS, a Squirrel installer on Windows,
-and deb and rpm packages on Linux. Signing is read from the environment, so an
+`pnpm make:release` produces disk images and zips on macOS, a setup wizard and
+a portable zip on Windows, and deb, rpm and AppImage packages on Linux: Forge
+packages the app, and electron-builder wraps it (`electron-builder.yml`). Signing is read from the environment, so an
 unsigned local build and a signed release build take the same path: set
 `NOTO_APPLE_SIGNING_IDENTITY`, and `APPLE_ID`, `APPLE_PASSWORD` and
 `APPLE_TEAM_ID` to notarize, or `WINDOWS_CERTIFICATE_FILE` and

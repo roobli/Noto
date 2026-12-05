@@ -3,7 +3,6 @@ import path from 'node:path';
 import type { ForgeConfig } from '@electron-forge/shared-types';
 import { FusesPlugin } from '@electron-forge/plugin-fuses';
 import { VitePlugin } from '@electron-forge/plugin-vite';
-import { MakerSquirrel } from '@electron-forge/maker-squirrel';
 import { MakerDeb } from '@electron-forge/maker-deb';
 import { MakerRpm } from '@electron-forge/maker-rpm';
 import { MakerZIP } from '@electron-forge/maker-zip';
@@ -59,6 +58,29 @@ const config: ForgeConfig = {
     executableName: process.platform === 'linux' ? 'noto' : 'Noto',
     appBundleId: 'dev.lr00rl.noto',
     appCategoryType: 'public.app-category.productivity',
+    /*
+     * Markdown documents, so Finder lists Noto under Open With. `Alternate`
+     * offers Noto without claiming the files: whichever app a reader already
+     * opens Markdown with stays the one a double-click uses. The type is
+     * imported rather than exported because Noto does not own the format.
+     */
+    extendInfo: {
+      CFBundleDocumentTypes: [{
+        CFBundleTypeName: 'Markdown document',
+        CFBundleTypeRole: 'Editor',
+        LSHandlerRank: 'Alternate',
+        LSItemContentTypes: ['net.daringfireball.markdown'],
+      }],
+      UTImportedTypeDeclarations: [{
+        UTTypeIdentifier: 'net.daringfireball.markdown',
+        UTTypeDescription: 'Markdown document',
+        UTTypeConformsTo: ['public.plain-text'],
+        UTTypeTagSpecification: {
+          'public.filename-extension': ['md', 'markdown', 'mdown', 'mkd'],
+          'public.mime-type': ['text/markdown'],
+        },
+      }],
+    },
     name: 'Noto',
     // Windows file properties, so the binary is not anonymous in Task Manager
     // or in the installer's publisher field.
@@ -81,24 +103,14 @@ const config: ForgeConfig = {
   rebuildConfig: {},
   makers: [
     /*
-     * macOS ships as a zip rather than a DMG.
-     *
-     * `@electron-forge/maker-dmg` pulls in `appdmg`, which needs the native
-     * `macos-alias` module. That module last shipped in 2015 and does not build
-     * on Node 22 arm64, so adding it would break packaging on every platform to
-     * gain a nicer mount window on one. A zip is a supported macOS distribution
-     * format and is what update feeds consume anyway. A DMG can come back
-     * through a maintained tool without disturbing this config.
+     * What Forge makes itself: the macOS zip (the update feed's file) and the
+     * Linux deb and rpm. The disk image, the Windows setup wizard and portable
+     * zip, and the AppImage are made from the same packaged app by
+     * electron-builder (`electron-builder.yml`, `scripts/make-installers.mjs`).
+     * Forge's own DMG maker is not used: it pulls in `appdmg`, whose native
+     * `macos-alias` module does not build on Node 22 arm64.
      */
     new MakerZIP({}, ['darwin']),
-    // Windows: Squirrel produces the installer and the delta packages.
-    new MakerSquirrel({
-      name: 'Noto',
-      setupExe: 'NotoSetup.exe',
-      setupIcon: path.resolve(__dirname, 'resources/icon/noto.ico'),
-      certificateFile: process.env.WINDOWS_CERTIFICATE_FILE,
-      certificatePassword: process.env.WINDOWS_CERTIFICATE_PASSWORD,
-    }, ['win32']),
     // Linux: both major package formats rather than picking a side.
     new MakerDeb({
       options: {

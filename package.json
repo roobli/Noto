@@ -34,7 +34,8 @@
     "license:inventory": "node scripts/generate-license-inventory.mjs",
     "license:check": "node scripts/generate-license-inventory.mjs --check",
     "test:e2e": "playwright test",
-    "verify": "pnpm typecheck && pnpm test"
+    "verify": "pnpm typecheck && pnpm test",
+    "installer-art": "electron scripts/make-installer-art.cjs"
   },
   "dependencies": {
     "@roobli/md": "github:roobli/md#v0.1.25",
@@ -73,7 +74,6 @@
     "@electron-forge/cli": "7.11.2",
     "@electron-forge/maker-deb": "^7.11.2",
     "@electron-forge/maker-rpm": "^7.11.2",
-    "@electron-forge/maker-squirrel": "^7.11.2",
     "@electron-forge/maker-zip": "^7.11.2",
     "@electron-forge/plugin-fuses": "7.11.2",
     "@electron-forge/plugin-vite": "7.11.2",
@@ -87,21 +87,12 @@
     "@types/semver": "7.7.1",
     "@vitejs/plugin-react": "6.1.1",
     "electron": "44.0.0",
+    "electron-builder": "26.18.0",
     "happy-dom": "20.0.0",
     "micromark-util-types": "2.0.2",
     "sass": "1.103.1",
     "typescript": "7.0.2",
     "vite": "8.2.2",
     "vitest": "4.1.11"
-  },
-  "build": {
-    "appId": "dev.lr00rl.noto",
-    "publish": [
-      {
-        "provider": "github",
-        "owner": "roobli",
-        "repo": "Noto"
-      }
-    ]
   }
 }

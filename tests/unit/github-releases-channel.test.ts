@@ -135,4 +135,49 @@ describe('update channels against GitHub Releases', () => {
     expect(preferredAssetUrl(armOnly, 'darwin', 'x64')).toBeNull();
     expect(preferredAssetUrl(armOnly, 'darwin', 'arm64')).toBe('https://example.test/arm64');
   });
+
+  describe('the download each system and form is handed', () => {
+    const asset = (name: string) => ({ name, browser_download_url: `https://example.test/${name}`, size: 1 });
+    const release = {
+      tag: 'v0.1.2',
+      version: '0.1.2',
+      prerelease: false,
+      htmlUrl: 'https://example.test/release',
+      publishedAt: '',
+      assets: [
+        'Noto-0.1.2-linux-x86_64.AppImage',
+        'Noto-0.1.2-macos-arm64.zip',
+        'Noto-0.1.2-macos-arm64.dmg',
+        'Noto-0.1.2-macos-x64.zip',
+        'Noto-0.1.2-macos-x64.dmg',
+        'Noto-0.1.2-windows-x64-portable.zip',
+        'Noto-0.1.2-windows-x64-setup.exe',
+        'noto-0.1.2-1.x86_64.rpm',
+        'noto_0.1.2_amd64.deb',
+      ].map(asset),
+    } as const;
+    const url = (name: string) => `https://example.test/${name}`;
+
+    it('gives a Mac the disk image for its architecture', () => {
+      expect(preferredAssetUrl(release, 'darwin', 'arm64')).toBe(url('Noto-0.1.2-macos-arm64.dmg'));
+      expect(preferredAssetUrl(release, 'darwin', 'x64')).toBe(url('Noto-0.1.2-macos-x64.dmg'));
+    });
+
+    it('gives an installed Windows Noto the setup wizard, and a portable one the portable zip', () => {
+      expect(preferredAssetUrl(release, 'win32', 'x64')).toBe(url('Noto-0.1.2-windows-x64-setup.exe'));
+      expect(preferredAssetUrl(release, 'win32', 'x64', { portable: true })).toBe(url('Noto-0.1.2-windows-x64-portable.zip'));
+    });
+
+    it('still finds the Squirrel installer on a release that has only that', () => {
+      const old = { ...release, assets: [asset('Noto-0.1.1-full.nupkg'), asset('NotoSetup-0.1.1.exe')] };
+      expect(preferredAssetUrl(old, 'win32', 'x64')).toBe(url('NotoSetup-0.1.1.exe'));
+      expect(preferredAssetUrl(old, 'win32', 'x64', { portable: true })).toBeNull();
+    });
+
+    it('gives an installed Linux Noto the deb, and an AppImage the next AppImage', () => {
+      expect(preferredAssetUrl(release, 'linux', 'x64')).toBe(url('noto_0.1.2_amd64.deb'));
+      expect(preferredAssetUrl(release, 'linux', 'x64', { portable: true })).toBe(url('Noto-0.1.2-linux-x86_64.AppImage'));
+    });
+  });
 });
+
