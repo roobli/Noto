@@ -105,17 +105,28 @@ test('expands # outline in place inside Quick Open with zero window shift, and t
     await invokeMenu(app, 'toggle-changes');
     await expect(page.getByTestId('file-tree')).toBeVisible();
 
-    // 2b. Zero scroll jitter at rest: scrolling through sections changes the lit tick
-    // without shifting any tick's vertical Y coordinate!
-    const ysBefore = await page.evaluate(() =>
-      [...document.querySelectorAll('.outline-spine-tick')].map((el) => el.getBoundingClientRect().top),
-    );
-    await page.evaluate(() => { document.querySelector<HTMLElement>('.canvas-scroll')!.scrollTop = 360; });
-    await page.waitForTimeout(80);
-    const ysAfter = await page.evaluate(() =>
-      [...document.querySelectorAll('.outline-spine-tick')].map((el) => el.getBoundingClientRect().top),
-    );
-    expect(ysAfter).toEqual(ysBefore);
+    // 2b. Zero scroll jitter at rest: a scroll that lights another tick moves no tick.
+    // The lit one is drawn 1.35 times as tall about its own middle (`scale`, never
+    // `height`), so its top edge moves a quarter of a pixel as it lights; where each
+    // tick sits is its middle, which nothing may shift. The wheel is the reader's, so
+    // the scroll lights the section it reaches; it is measured once the light has moved
+    // and its scale has finished.
+    const tickMiddles = () => page.evaluate(async () => {
+      const ticks = [...document.querySelectorAll<HTMLElement>('.outline-spine-tick')];
+      await Promise.all(ticks.flatMap((tick) => tick.getAnimations()).map((animation) => animation.finished));
+      return ticks.map((tick) => {
+        const box = tick.getBoundingClientRect();
+        return Math.round((box.top + box.height / 2) * 100) / 100;
+      });
+    });
+    const litTick = () => page.evaluate(() =>
+      [...document.querySelectorAll('.outline-spine-tick')].findIndex((tick) => tick.classList.contains('is-current')));
+    const litBefore = await litTick();
+    const middlesBefore = await tickMiddles();
+    await page.mouse.move(700, 400);
+    await page.mouse.wheel(0, 480);
+    await expect.poll(litTick).not.toBe(litBefore);
+    expect(await tickMiddles()).toEqual(middlesBefore);
 
     // 3. Typing `#` in Quick Open (`⌘P`) expands the outline IN PLACE inside Quick Open with ZERO window shift!
     await invokeMenu(app, 'quick-open');
