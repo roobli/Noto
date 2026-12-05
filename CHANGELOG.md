@@ -9,6 +9,13 @@ How releases are made, and what each channel receives, is in
 
 ## [Unreleased]
 
+### Fixed
+
+- **Escape closes Quick Open wherever the keys are.** Opened as a note was
+  still finishing opening, Quick Open could lose the keys to that note;
+  Escape then went to the note, the sheet stayed, and pressing Quick Open
+  again closed it instead of opening it.
+
 ## [0.1.2] - 2026-12-05
 
 Noto now installs the way each system's own apps do: a disk image on macOS,

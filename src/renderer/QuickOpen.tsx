@@ -17,7 +17,7 @@
  * rather than being a thing you resort to when the tree fails.
  */
 
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type {
   WorkspaceContentMatchV1, WorkspaceIndexEntryV1,
 } from '../shared/workspace/v1/contracts';
@@ -230,6 +230,25 @@ export function QuickOpen({
     setScope('');
     queueMicrotask(() => inputRef.current?.focus({ preventScroll: true }));
   }, [open]);
+
+  /*
+   * Escape closes it from outside the sheet too, as it does the palette and
+   * Go to Heading. The note just opened can take the keys back while Quick
+   * Open is still coming up; Escape then reached the note, the sheet stayed,
+   * and the next Quick Open closed it rather than opening it. Inside the sheet
+   * the handlers below decide: Escape on a mode button comes back to the box.
+   */
+  useLayoutEffect(() => {
+    if (!open) return undefined;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || isComposing(event)) return;
+      if (event.target instanceof Node && sectionRef.current?.contains(event.target)) return;
+      event.preventDefault();
+      onClose();
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [open, onClose]);
 
   /*
    * The box is a small language: `type:` says what to search and `scope:`
