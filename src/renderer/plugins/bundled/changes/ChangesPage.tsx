@@ -1,5 +1,5 @@
 /**
- * Changes: the notes that differ from the last commit, and nothing else.
+ * Changes: the files the tree shows that differ from the last commit.
  *
  * The file tree marks changed notes where they sit, which answers "is this
  * note changed". This answers "what did I change": every changed note in one

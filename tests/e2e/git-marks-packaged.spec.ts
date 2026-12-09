@@ -59,6 +59,8 @@ function changedRepository(name: string): { repo: string; vault: string } {
   write(path.join(repo, 'notes', 'edited.md'), '# Edited\n\nAfter.\n');
   rmSync(path.join(repo, 'notes', 'archive', 'gone.md'));
   write(path.join(repo, 'notes', 'drafts', 'idea.md'), '# A new idea\n');
+  // Not a note, but the tree lists it, so its change is marked too.
+  write(path.join(repo, 'notes', 'page.html'), '<p>A page</p>\n');
   write(path.join(repo, 'outside.md'), '# Outside the vault, changed\n');
   return { repo, vault: path.join(repo, 'notes') };
 }
@@ -99,6 +101,7 @@ test.describe('git changes in the tree', () => {
     try {
       await expect(mark(fileRow(page, 'edited.md'))).toHaveAttribute('data-git', 'modified');
       await expect(mark(fileRow(page, 'kept.md'))).toHaveCount(0);
+      await expect(mark(fileRow(page, 'page.html'))).toHaveAttribute('data-git', 'new');
       // The deleted note has no row; its folder says something inside changed.
       await expect(mark(folderRow(page, 'archive'))).toHaveAttribute('data-git', 'folder');
       await expect(mark(folderRow(page, 'drafts'))).toHaveAttribute('data-git', 'folder');

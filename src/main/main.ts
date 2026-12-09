@@ -270,6 +270,8 @@ function holdQuitForUnsaved(): void {
  * own sizes against it. Set again on each load, since a reload starts over.
  */
 let interfaceZoom = 1;
+/** Whether the tree lists code files, as the git marks were last read for. */
+let codeViewerShown = true;
 function applyInterfaceZoom(): void {
   if (editorWindow && !editorWindow.isDestroyed()) editorWindow.webContents.setZoomFactor(interfaceZoom);
 }
@@ -987,6 +989,10 @@ async function run(): Promise<void> {
       // The window has to be told, and the menu's tick has to follow, or the
       // preference and what the window is doing drift apart.
       if (!reply.settings.codeViewer) session?.clearCodeView();
+      if (reply.settings.codeViewer !== codeViewerShown) {
+        codeViewerShown = reply.settings.codeViewer;
+        session?.refreshGitMarks();
+      }
       if (reply.settings.alwaysOnTop !== menuState.alwaysOnTop) {
         menuState.alwaysOnTop = reply.settings.alwaysOnTop;
         windowAlwaysOnTop = reply.settings.alwaysOnTop;

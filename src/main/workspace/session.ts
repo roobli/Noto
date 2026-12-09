@@ -222,14 +222,15 @@ export class WorkspaceSession {
   /** Rises at every invalidation, so a walk that began before one does not write its stale answer back. */
   private indexGeneration = 0;
   /**
-   * Which notes differ from the last commit, when the folder is in a git
+   * Which files differ from the last commit, when the folder is in a git
    * repository. Read-only, and absent rather than an error everywhere else.
-   * Only the files the editor opens count: Noto shows what changed in your
-   * notes, not a repository's every file.
+   * The files the tree lists count, the code and pages the viewer opens as
+   * well as the notes: a new `.html` beside a note is as much a change as the
+   * note. A repository's other files are not shown, so they are not marked.
    */
   private readonly git = new GitMarks({
     publish: (event) => this.send(WORKSPACE_CHANNELS.gitMarksChanged, event),
-    keep: isEditableFile,
+    keep: (relativePath) => isEditableFile(relativePath) || (this.codeViewer() && isViewableCodeFile(relativePath)),
     log: (event, fields) => this.logger.log(event, fields ?? {}),
     // Whatever made the tree's marks stale made the gutter stale too.
     onRefresh: () => this.scheduleGutter(),
