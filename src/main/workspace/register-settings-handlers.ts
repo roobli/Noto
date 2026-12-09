@@ -16,13 +16,17 @@ import {
   type SettingsWriteRequestV1,
   type ThemeCssReplyV1,
   type SystemFontsReplyV1,
+  type ShortcutsCaptureReplyV1,
+  type ShortcutsCaptureRequestV1,
   type ShortcutsReplyV1,
+  type MenuCommandV1,
   type MenuShortcutV1,
   type RemoteStatusReplyV1,
 } from '../../shared/settings/v1/contracts';
 import {
   isSettingsRequestV1,
   isSettingsWriteRequestV1,
+  isShortcutsCaptureRequestV1,
 } from '../../shared/settings/v1/validate';
 import { isTrustedRendererSender } from '../ipc/trusted-renderer';
 import type { StructuredLogger } from '../logger';
@@ -37,6 +41,10 @@ export function registerSettingsHandlers(deps: {
   onChanged: (settings: SettingsReplyV1) => void;
   /** Every accelerator the application menu holds, as it was last built. */
   menuShortcuts?: () => readonly MenuShortcutV1[];
+  /** Every command the menu holds, with the key it was built with. */
+  menuCommands?: () => readonly MenuCommandV1[];
+  /** Suspend or restore native menu accelerators while recording a new shortcut. */
+  setShortcutCapture?: (capturing: boolean) => void;
   /** What the remote control is doing, and how to give it a new token. */
   remote?: {
     status: () => Promise<RemoteStatusReplyV1>;
@@ -138,7 +146,16 @@ export function registerSettingsHandlers(deps: {
   register<{ requestId: string }, ShortcutsReplyV1>(
     SETTINGS_CHANNELS.listShortcuts,
     isSettingsRequestV1,
-    async () => ({ version: NOTO_SETTINGS_VERSION, menu: deps.menuShortcuts?.() ?? [] }),
+    async () => ({ version: NOTO_SETTINGS_VERSION, menu: deps.menuShortcuts?.() ?? [], commands: deps.menuCommands?.() ?? [] }),
+  );
+
+  register<ShortcutsCaptureRequestV1, ShortcutsCaptureReplyV1>(
+    SETTINGS_CHANNELS.captureShortcuts,
+    isShortcutsCaptureRequestV1,
+    async (request) => {
+      deps.setShortcutCapture?.(request.capturing);
+      return { version: NOTO_SETTINGS_VERSION, capturing: request.capturing };
+    },
   );
 
   const remoteReply = async (kind: 'status' | 'regenerate'): Promise<RemoteStatusReplyV1> => {

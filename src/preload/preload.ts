@@ -35,6 +35,7 @@ import {
   type SettingsRequestV1,
   type SettingsResultV1,
   type SettingsWriteRequestV1,
+  type ShortcutsCaptureRequestV1,
   type RemoteStatusReplyV1,
 } from '../shared/settings/v1/contracts';
 import {
@@ -43,6 +44,8 @@ import {
   isSettingsResultV1,
   isThemeCssResultV1,
   isSystemFontsResultV1,
+  isShortcutsCaptureRequestV1,
+  isShortcutsCaptureResultV1,
   isShortcutsResultV1,
   isSettingsWriteRequestV1,
   isRemoteStatusResultV1,
@@ -746,6 +749,17 @@ const settingsApi: NotoSettingsApiV1 = Object.freeze({
       ? value
       : { ok: false as const, requestId: request.requestId,
         error: { code: 'BAD_REQUEST', message: 'Main returned an invalid shortcut list response' } };
+  },
+  setShortcutCapture: async (request: ShortcutsCaptureRequestV1) => {
+    if (!isShortcutsCaptureRequestV1(request)) {
+      return { ok: false as const, requestId: 'invalid',
+        error: { code: 'BAD_REQUEST', message: 'Invalid shortcut capture request' } };
+    }
+    const value: unknown = await ipcRenderer.invoke(SETTINGS_CHANNELS.captureShortcuts, request);
+    return isShortcutsCaptureResultV1(value, request.requestId)
+      ? value
+      : { ok: false as const, requestId: request.requestId,
+        error: { code: 'BAD_REQUEST', message: 'Main returned an invalid shortcut capture response' } };
   },
   remoteStatus: (request: SettingsRequestV1) => askRemote(SETTINGS_CHANNELS.remoteStatus, request),
   regenerateRemoteToken: (request: SettingsRequestV1) => askRemote(SETTINGS_CHANNELS.remoteRegenerate, request),

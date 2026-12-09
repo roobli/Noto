@@ -10,7 +10,7 @@ import { startRemoteServer, type RunningRemote } from './remote/server';
 import { TokenStore } from './remote/token-store';
 import { confineRemoteOpenPath } from './remote/resolve-open-path';
 import {
-  NOTO_SETTINGS_VERSION, SETTINGS_CHANNELS, type MenuShortcutV1, type NotoSettingsV1, type NotoTheme, type RemoteStatusReplyV1,
+  NOTO_SETTINGS_VERSION, SETTINGS_CHANNELS, type MenuCommandV1, type MenuShortcutV1, type NotoSettingsV1, type NotoTheme, type RemoteStatusReplyV1,
 } from '../shared/settings/v1/contracts';
 import { ensureThemeFolder, listThemes } from './workspace/themes';
 import path from 'node:path';
@@ -563,11 +563,14 @@ async function run(): Promise<void> {
     themes,
     themePath: settings.current().customCssPath,
     disabledShortcuts: settings.current().disabledShortcuts,
+    shortcutKeys: settings.current().shortcutKeys,
   };
-  // What the menu held when it was last built, for the Shortcuts pane.
+  // What the menu held when it was last built, for the Shortcuts pane, and
+  // every command with its own key, for moving one.
   let menuShortcutList: readonly MenuShortcutV1[] = [];
+  let menuCommandList: readonly MenuCommandV1[] = [];
   if (windowAlwaysOnTop) editorWindow?.setAlwaysOnTop(true);
-  const refreshMenu = () => { menuShortcutList = installApplicationMenu(() => editorWindow, recent.list(), {
+  const refreshMenu = () => { ({ shortcuts: menuShortcutList, commands: menuCommandList } = installApplicationMenu(() => editorWindow, recent.list(), {
     openDialog: () => { void session?.openWithDialog().then(refreshMenu).catch(reportOpenFailure); },
     openPath: (filePath) => { void session?.openPath(filePath).then(refreshMenu).catch(reportOpenFailure); },
     openFolder: () => { void session?.openFolderWithDialog().catch(reportOpenFailure); },
@@ -656,7 +659,7 @@ async function run(): Promise<void> {
     if (command !== 'toggle-read-only') return;
     menuState.readOnly = !menuState.readOnly;
     refreshMenu();
-  }); };
+  })); };
   /*
    * Say why an import did nothing, in a box rather than in the log.
    *
@@ -970,6 +973,11 @@ async function run(): Promise<void> {
     getWindow: () => editorWindow,
     logger,
     menuShortcuts: () => menuShortcutList,
+    menuCommands: () => menuCommandList,
+    setShortcutCapture: (capturing) => {
+      const win = editorWindow;
+      if (win && !win.isDestroyed()) win.webContents.setIgnoreMenuShortcuts(capturing);
+    },
     remote: {
       status: remoteStatus,
       regenerate: async () => {
@@ -1018,6 +1026,11 @@ async function run(): Promise<void> {
       // menu, or put back, at once: the menu claims a key before the page.
       if (reply.settings.disabledShortcuts.join('\n') !== menuState.disabledShortcuts.join('\n')) {
         menuState.disabledShortcuts = reply.settings.disabledShortcuts;
+        refreshMenu();
+      }
+      // A key moved in the Shortcuts pane or the guide goes onto the menu at once, likewise.
+      if (JSON.stringify(reply.settings.shortcutKeys) !== JSON.stringify(menuState.shortcutKeys)) {
+        menuState.shortcutKeys = reply.settings.shortcutKeys;
         refreshMenu();
       }
       if (reply.settings.customCssPath !== menuState.themePath) {

@@ -17,8 +17,11 @@ import {
   type RecentFileV1,
   type WorkspaceMenuCommandV1,
 } from '../../shared/workspace/v1/contracts';
-import type { MenuShortcutV1 } from '../../shared/settings/v1/contracts';
-import { buildMenuTemplate, menuShortcuts, withoutShortcuts, type MenuActions, type MenuTemplateOptions } from './menu-template';
+import type { MenuCommandV1, MenuShortcutV1 } from '../../shared/settings/v1/contracts';
+import {
+  buildMenuTemplate, menuCommands, menuShortcuts, withMovedKeys, withoutShortcuts,
+  type MenuActions, type MenuTemplateOptions,
+} from './menu-template';
 
 export type { MenuActions };
 
@@ -65,7 +68,7 @@ function buildMenuWithShortcuts(
   actions: MenuActions,
   state?: MenuTemplateOptions['state'],
   onCommand?: (command: WorkspaceMenuCommandV1) => void,
-): { menu: Menu; shortcuts: MenuShortcutV1[] } {
+): { menu: Menu; shortcuts: MenuShortcutV1[]; commands: MenuCommandV1[] } {
   const mac = process.platform === 'darwin';
   const template = buildMenuTemplate({
     platform: process.platform,
@@ -79,11 +82,15 @@ function buildMenuWithShortcuts(
     openExternal: (url) => { void shell.openExternal(url); },
     state,
   });
+  // Every command with the key the template gave it, before the reader's
+  // keys go in, so a moved key can be put back.
+  const commands = menuCommands(template, mac);
+  const moved = withMovedKeys(template, state?.shortcutKeys ?? {}, mac);
   // Listed before any chord is taken off, so the pane shows a switched-off
   // shortcut as off rather than not at all.
-  const shortcuts = menuShortcuts(template, mac);
+  const shortcuts = menuShortcuts(moved, mac);
   const disabled = new Set(state?.disabledShortcuts ?? []);
-  return { menu: Menu.buildFromTemplate(withoutShortcuts(template, disabled, mac)), shortcuts };
+  return { menu: Menu.buildFromTemplate(withoutShortcuts(moved, disabled, mac)), shortcuts, commands };
 }
 
 export function installApplicationMenu(
@@ -92,8 +99,8 @@ export function installApplicationMenu(
   actions: MenuActions,
   state?: MenuTemplateOptions['state'],
   onCommand?: (command: WorkspaceMenuCommandV1) => void,
-): MenuShortcutV1[] {
+): { shortcuts: MenuShortcutV1[]; commands: MenuCommandV1[] } {
   const built = buildMenuWithShortcuts(getWindow, recent, actions, state, onCommand);
   Menu.setApplicationMenu(built.menu);
-  return built.shortcuts;
+  return { shortcuts: built.shortcuts, commands: built.commands };
 }

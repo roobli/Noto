@@ -9,8 +9,10 @@
  * written out by hand is how the old help panel came to say Back and Forward
  * were on the bracket keys.
  */
-import type { MenuShortcutV1 } from '../../shared/settings/v1/contracts';
+import type { MenuCommandV1, MenuShortcutV1 } from '../../shared/settings/v1/contracts';
 import { normalizeChord } from '../../shared/shortcuts/chord';
+import { chordFor, type ShortcutKeys } from '../../shared/shortcuts/bindings';
+import type { OtherKey } from './KeyBinder';
 import { notoBindings } from '../editor/noto/keymap';
 
 export type ShortcutSource = 'menu' | 'editor' | 'window' | 'plugin';
@@ -144,6 +146,33 @@ export function conflictsOf(rows: readonly ShortcutRow[]): ReadonlyMap<string, r
     }
   }
   return conflicts;
+}
+
+/**
+ * The menu's keys as they are now, the reader's moves applied: what the
+ * pane lists, worked out here from the menu's own keys rather than asked of
+ * main again after every change.
+ */
+export function menuKeysNow(commands: readonly MenuCommandV1[], keys: ShortcutKeys): MenuShortcutV1[] {
+  const rows: MenuShortcutV1[] = [];
+  for (const command of commands) {
+    const chord = chordFor(command, keys);
+    if (chord === null) continue;
+    rows.push({
+      id: command.id, label: command.label, menu: command.menu, chord,
+      locked: command.id.startsWith('role:'), hidden: command.hidden,
+    });
+  }
+  return rows;
+}
+
+/** The keys that are not a menu command's, which a command may not take. */
+export function otherKeys(rows: readonly ShortcutRow[]): OtherKey[] {
+  return rows.filter((row) => !row.key.startsWith('menu:')).map((row) => ({
+    chord: row.chord,
+    label: row.label,
+    owner: row.plugin ? `the plugin ${row.plugin}` : row.sources.includes('window') && !row.sources.includes('editor') ? 'the window' : 'the page',
+  }));
 }
 
 /** The words a row's sources are named by in the pane. */

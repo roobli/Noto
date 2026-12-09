@@ -53,6 +53,7 @@ import {
 import { AllSelection, TextSelection, type Command, type EditorState, type Plugin, type Transaction } from 'prosemirror-state';
 import { notoSchema } from '../../../shared/markdown/v3/pm/schema';
 import { normalizeChord } from '../../../shared/shortcuts/chord';
+import type { KeyRemap } from '../../../shared/shortcuts/bindings';
 import { TIMELINE_LANGUAGE, TIMELINE_TEMPLATE } from './timeline';
 import {
   insertFootnote,
@@ -656,6 +657,8 @@ export interface KeymapOptions {
    * as though it were not bound.
    */
   readonly isDisabled?: (chord: string) => boolean;
+  /** The keys the reader moved, read on every press like `isDisabled`. */
+  readonly remap?: () => KeyRemap;
 }
 
 export function notoBindings({ mac, onWidthStep, taskStamp }: KeymapOptions): Record<string, Command> {
@@ -779,17 +782,45 @@ export function notoBindings({ mac, onWidthStep, taskStamp }: KeymapOptions): Re
  * passed on, so Option and an arrow moves the caret again once Move Block is
  * off.
  */
-const BROWSER_EDITS = new Set(['Mod+B', 'Mod+I', 'Mod+U', 'Mod+Z', 'Mod+Shift+Z', 'Mod+Y']);
+export const BROWSER_EDITS: ReadonlySet<string> = new Set(['Mod+B', 'Mod+I', 'Mod+U', 'Mod+Z', 'Mod+Shift+Z', 'Mod+Y']);
 
-/** The bindings with each one checked against the switched-off chords first. */
+/**
+ * What a key does once the menu command it was the key of has moved away,
+ * for the keys that did more than that one command. Command-Enter was also
+ * the way out of a math block and a line break; Shift-Command-Backspace
+ * also cleared formatting outside a table. Any other key the reader took a
+ * command off does nothing, as a key the app never had would.
+ */
+export const KEY_REST: Readonly<Record<string, Command>> = {
+  'Mod+Enter': chainCommands(leaveMathBlock('any'), insertHardBreak),
+  'Mod+Shift+Backspace': clearFormat,
+};
+
+/**
+ * The bindings with each one checked first against the switched-off chords,
+ * then against the keys whose menu command the reader moved away: such a key
+ * does only what else it did (`KEY_REST`), and otherwise goes back to the
+ * browser, as a key the app never had. The moved keys themselves are
+ * answered by `moved-keys.ts`, ahead of these.
+ */
 export function guardedBindings(options: KeymapOptions): Record<string, Command> {
   const bindings = notoBindings(options);
-  const isDisabled = options.isDisabled;
-  if (!isDisabled) return bindings;
+  const { isDisabled, remap } = options;
+  if (!isDisabled && !remap) return bindings;
   return Object.fromEntries(Object.entries(bindings).map(([key, command]): [string, Command] => {
     const chord = normalizeChord(key, 'prosemirror', options.mac);
     if (!chord) return [key, command];
-    return [key, (state, dispatch, view) => (isDisabled(chord) ? BROWSER_EDITS.has(chord) : command(state, dispatch, view))];
+    return [key, (state, dispatch, view) => {
+      if (isDisabled?.(chord)) return BROWSER_EDITS.has(chord);
+      const activeRemap = remap?.();
+      // A key whose menu command moved away — or was taken over by another
+      // command — must stop running its old editor binding.
+      if (activeRemap && (activeRemap.abandoned.has(chord) || activeRemap.movedTo.has(chord))) {
+        const rest = KEY_REST[chord];
+        return rest ? rest(state, dispatch, view) : BROWSER_EDITS.has(chord);
+      }
+      return command(state, dispatch, view);
+    }];
   }));
 }
 

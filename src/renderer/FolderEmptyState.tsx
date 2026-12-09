@@ -68,10 +68,10 @@ export function FolderEmptyState({
       <p className="empty-lead">No note is open.</p>
       <div className="empty-actions">
         <button type="button" className="primary" data-testid="empty-new-note" onClick={onNewNote}>
-          New Note <kbd>{newNoteKey}</kbd>
+          New Note {newNoteKey && <kbd>{newNoteKey}</kbd>}
         </button>
         <button type="button" data-testid="empty-quick-open" onClick={onQuickOpen}>
-          Find a Note <kbd>{quickOpenKey}</kbd>
+          Find a Note {quickOpenKey && <kbd>{quickOpenKey}</kbd>}
         </button>
         {index && (
           <button type="button" data-testid="empty-index-note" title={index.relativePath} onClick={() => onOpen(index.path)}>

@@ -115,6 +115,8 @@ import { fenceCodeOnly, inlineCopySlice, inlineCopyText, sliceToMarkdown } from 
 import { NO_TIDY, describeTidy, tidyIsWorthSaying, tidyPastedHtml, type PasteTidy } from './paste-clean';
 import { caretPlugin } from './caret-plugin';
 import { rootSpellCheck, SPELL_CHECK_RESCAN, spellCheckScopeKey, spellCheckScopePlugin } from './spell-check-scope';
+import { movedKeysPlugin } from './moved-keys';
+import { NO_REMAP, type KeyRemap } from '../../../shared/shortcuts/bindings';
 
 /** How long after the last keystroke the document is counted. */
 /** Save captures kept unresolved at once; a commit for an older one stays dirty. */
@@ -209,6 +211,8 @@ export class NotoEditor implements NotoEditorPort {
   private todoCheckTime = true;
   /** Chords switched off in the Shortcuts pane; the keymap reads it per press. */
   private disabledShortcuts: ReadonlySet<string> = new Set();
+  /** The keys the reader moved, read on every press. */
+  private movedKeys: KeyRemap = NO_REMAP;
 
   /** Which of Typora's inline marks are read; a preference, read at each scan. */
   private markKinds: TyporaMarkKinds = ALL_MARK_KINDS;
@@ -484,11 +488,18 @@ export class NotoEditor implements NotoEditorPort {
       pointerHoldPlugin(),
       // Ahead of the keymap too: an arrow toward a picture goes into its source.
       imageSourcePlugin(),
+      movedKeysPlugin({
+        mac: this.options.mac,
+        remap: () => this.movedKeys,
+        isDisabled: (chord) => this.disabledShortcuts.has(chord),
+        resolveCommand: (id) => this.resolveEditorCommand(id),
+      }),
       ...notoKeymap({
         mac: this.options.mac,
         onWidthStep: (d) => this.options.onWidthStep?.(d),
         taskStamp: this.taskStampOptions(),
         isDisabled: (chord) => this.disabledShortcuts.has(chord),
+        remap: () => this.movedKeys,
       }),
       history(),
       dropCursor({ color: 'var(--accent)' }),
@@ -1256,16 +1267,21 @@ export class NotoEditor implements NotoEditorPort {
     // rather than each one having to remember to check, except the few that
     // only move the selection.
     if (this.readOnly && !SELECTION_COMMANDS.has(name)) return false;
-    const stamp = this.taskStampOptions();
-    const command = name === 'task-toggle' ? toggleTaskStatus(undefined, stamp)
-      : name === 'task-complete' ? toggleTaskStatus(true, stamp)
-      : name === 'task-incomplete' ? toggleTaskStatus(false, stamp)
-      : name === 'sort-tasks' ? sortTasks
-      : EDITOR_COMMANDS[name] ?? editorExtensions.command(name);
+    const command = this.resolveEditorCommand(name);
     if (!command) return false;
     const ran = command(view.state, view.dispatch, view);
     if (ran) view.focus();
     return ran;
+  }
+
+  /** Shared command lookup for both menu dispatch and moved-key shortcuts. */
+  private resolveEditorCommand(name: string) {
+    const stamp = this.taskStampOptions();
+    return name === 'task-toggle' ? toggleTaskStatus(undefined, stamp)
+      : name === 'task-complete' ? toggleTaskStatus(true, stamp)
+      : name === 'task-incomplete' ? toggleTaskStatus(false, stamp)
+      : name === 'sort-tasks' ? sortTasks
+      : EDITOR_COMMANDS[name] ?? editorExtensions.command(name);
   }
 
   /** Options the check-stamp path reads on every tick. */
@@ -1435,10 +1451,12 @@ export class NotoEditor implements NotoEditorPort {
     autoPair?: boolean;
     todoCheckTime?: boolean;
     disabledShortcuts?: readonly string[];
+    movedKeys?: KeyRemap;
   }): void {
     if (settings.disabledShortcuts !== undefined) {
       this.disabledShortcuts = new Set(settings.disabledShortcuts);
     }
+    if (settings.movedKeys !== undefined) this.movedKeys = settings.movedKeys;
     if (settings.autoPair !== undefined) {
       this.autoPair = settings.autoPair;
     }

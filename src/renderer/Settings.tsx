@@ -62,6 +62,10 @@ export interface SettingsProps {
   /** Re-read the stylesheet from disk, for when its contents changed but its
    *  path did not. */
   readonly onReloadCss: () => void;
+  /** Open the guide at the entry that draws a command, from its Shortcuts row. */
+  readonly onShowInGuide?: (commandId: string) => void;
+  /** Whether the guide draws a command. */
+  readonly inGuide?: (commandId: string) => boolean;
 }
 
 /**
@@ -831,7 +835,7 @@ function PageSpecimen({ widthMode }: { widthMode: WidthModeV1 }) {
 export function Settings({
   open, mac = false, pluginHotkeys = [], section, onSection, settings, onChange, onClose, plugins,
   pluginDetailId, onPluginDetailClear, pluginDetailName,
-  themeProblem, onReloadCss,
+  themeProblem, onReloadCss, onShowInGuide, inGuide,
 }: SettingsProps) {
   const families = useFamilies();
   const dialogRef = useRef<HTMLElement>(null);
@@ -1287,8 +1291,10 @@ export function Settings({
             )}
 
             {section === 'shortcuts' && (
-              <ShortcutsBoard mac={mac} disabled={settings.disabledShortcuts} plugins={pluginHotkeys}
-                onChange={(change) => onChange((current) => ({ disabledShortcuts: change(current.disabledShortcuts) }))} />
+              <ShortcutsBoard mac={mac} disabled={settings.disabledShortcuts} keys={settings.shortcutKeys} plugins={pluginHotkeys}
+                onChange={(change) => onChange((current) => ({ disabledShortcuts: change(current.disabledShortcuts) }))}
+                onKeyChange={(change) => onChange({ shortcutKeys: change.keys, disabledShortcuts: change.disabled })}
+                onShowInGuide={onShowInGuide} inGuide={inGuide} />
             )}
 
             {section === 'memory' && <MemoryPane />}
