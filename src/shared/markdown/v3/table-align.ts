@@ -13,6 +13,8 @@
  * rather than the exotic one.
  */
 
+import { splitTableRow } from './table-row';
+
 /**
  * How many columns a string occupies in a monospaced font.
  *
@@ -45,25 +47,6 @@ function isWide(code: number): boolean {
     || (code >= 0x1f300 && code <= 0x1f64f)
     || (code >= 0x1f900 && code <= 0x1f9ff)
     || (code >= 0x20000 && code <= 0x3fffd);
-}
-
-/** The cells of one row, with the outer pipes dropped. */
-function splitRow(line: string): string[] {
-  const cells: string[] = [];
-  let current = '';
-  let escaped = false;
-  let inCode = false;
-  for (const character of line.trim().replace(/^\|/, '').replace(/\|$/, '')) {
-    if (escaped) { current += character; escaped = false; continue; }
-    if (character === '\\') { current += character; escaped = true; continue; }
-    if (character === '`') { inCode = !inCode; current += character; continue; }
-    // A pipe inside a code span or behind a backslash is content, not a
-    // boundary, which is how a table row can hold `a | b` at all.
-    if (character === '|' && !inCode) { cells.push(current); current = ''; continue; }
-    current += character;
-  }
-  cells.push(current);
-  return cells.map((cell) => cell.trim());
 }
 
 const DELIMITER = /^:?-+:?$/;
@@ -105,7 +88,7 @@ export function alignTableMarkdown(markdown: string): string {
   const lines = markdown.split('\n').filter((line) => line.trim().length > 0);
   if (lines.length < 2) return markdown;
 
-  const rows = lines.map(splitRow);
+  const rows = lines.map(splitTableRow);
   const delimiterRow = rows[1];
   if (delimiterRow.length === 0 || !delimiterRow.every((cell) => DELIMITER.test(cell))) return markdown;
 

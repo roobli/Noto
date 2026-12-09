@@ -71,6 +71,7 @@ import type { Mark, Node as ProseNode } from 'prosemirror-model';
 import type { NotoBlockKind } from '../contracts';
 import { mayHoldCharacterReference } from '../syntax';
 import { notoSchema } from './schema';
+import { splitTableRow } from '../table-row';
 
 const schema = notoSchema;
 
@@ -4227,27 +4228,6 @@ export interface ParsedSimpleTable {
 }
 
 const TABLE_DELIMITER_CELL = /^:?-+:?$/u;
-
-/**
- * Split one GFM table row on unescaped, non-code `|` (mirrors table-align).
- * Outer pipes are optional. Returns trimmed cell strings.
- */
-function splitTableRow(line: string): string[] {
-  const cells: string[] = [];
-  let current = '';
-  let escaped = false;
-  let inCode = false;
-  const body = line.trim().replace(/^\|/, '').replace(/\|$/, '');
-  for (const character of body) {
-    if (escaped) { current += character; escaped = false; continue; }
-    if (character === '\\') { current += character; escaped = true; continue; }
-    if (character === '`') { inCode = !inCode; current += character; continue; }
-    if (character === '|' && !inCode) { cells.push(current); current = ''; continue; }
-    current += character;
-  }
-  cells.push(current);
-  return cells.map((cell) => cell.trim());
-}
 
 function alignmentOfDelimiterCell(cell: string): TableAlign | undefined {
   if (!TABLE_DELIMITER_CELL.test(cell)) return undefined;

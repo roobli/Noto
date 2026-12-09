@@ -653,7 +653,10 @@ function emitWithVerbatimRuns(
         after: '[',
       });
     }
-    out += match[0];
+    // A table cell ends at a bare pipe, so the one in a wiki link's label is
+    // written escaped there: the form GitHub, Typora and Obsidian read as one
+    // cell, and the vault reads as the same link.
+    out += state.stack.includes('tableCell') ? match[0].replace(/(?<!\\)\|/g, '\\|') : match[0];
     last = match.index + match[0].length;
   }
   if (last < value.length) {
@@ -983,7 +986,40 @@ const serializerOptions: ToMarkdownOptions = {
  */
 export function parseMarkdown(text: string): Root {
   const extensions = opensWithFrontmatterFence(text) ? micromarkExtensions : micromarkExtensionsWithoutFrontmatter;
-  return fromMarkdown(text, { extensions, mdastExtensions });
+  const shielded = shieldWikiPipes(text);
+  const root = fromMarkdown(shielded, { extensions, mdastExtensions });
+  if (shielded !== text) unshieldWikiPipes(root);
+  return root;
+}
+
+/*
+ * A wiki link's label pipe, `[[target|label]]`, inside a table row.
+ *
+ * GFM ends a cell at every pipe that is not escaped, so the link came apart
+ * into two cells and the row gained a column. A vault writes it that way all
+ * the same, and the escaped form reads as the same link, so the pipe is
+ * swapped for a character from the private use area while micromark reads
+ * the text, and put back in every value it read. One UTF-16 unit for one, so
+ * every offset in the tree still points at the source. A text that already
+ * holds the stand-in is read as it is.
+ */
+const WIKI_PIPE_STAND_IN = '\uE000';
+const WIKI_LINK_WITH_PIPE = /\[\[[^[\]\n]*\|[^[\]\n]*\]\]/g;
+
+function shieldWikiPipes(text: string): string {
+  if (!text.includes('[[') || !text.includes('|') || text.includes(WIKI_PIPE_STAND_IN)) return text;
+  return text.replace(WIKI_LINK_WITH_PIPE, (link) => link.replace(/(?<!\\)\|/g, WIKI_PIPE_STAND_IN));
+}
+
+function unshieldWikiPipes(node: Nodes): void {
+  const fields = node as unknown as Record<string, unknown>;
+  for (const key of Object.keys(fields)) {
+    const value = fields[key];
+    if (typeof value === 'string' && value.includes(WIKI_PIPE_STAND_IN)) {
+      fields[key] = value.replaceAll(WIKI_PIPE_STAND_IN, '|');
+    }
+  }
+  if ('children' in node) for (const child of node.children) unshieldWikiPipes(child);
 }
 
 /**
