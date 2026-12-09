@@ -360,6 +360,8 @@ export const WORKSPACE_MENU_COMMANDS = [
   'table-copy',
   'move-up',
   'move-down',
+  'table-row-up',
+  'table-row-down',
   'move-column-left',
   'move-column-right',
   'insert-link',

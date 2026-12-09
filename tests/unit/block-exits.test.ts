@@ -41,29 +41,26 @@ describe('leaving a block at the edge of the note', () => {
     expect(next.selection.head).toBe(1);
   });
 
-  it('spends the arrow at a table that ends the note, and makes nothing past it', () => {
+  it('makes a line below a table that ends the note, from any cell of its last row, as Typora does', () => {
     const table = '| a | b |\n| --- | --- |\n| 1 | 2 |';
     const state = atEnd(table);
-    // The key is consumed where the table is the edge, and no line is made:
-    // the arrows move within the table only.
-    let changed = false;
-    expect(exitAtEdge(1)(state, () => { changed = true; })).toBe(true);
-    expect(changed).toBe(false);
+    const below = run(state, exitAtEdge(1))!;
+    expect(below.doc.childCount).toBe(2);
+    expect(below.doc.lastChild!.type.name).toBe('paragraph');
+    expect(below.selection.$head.parent).toBe(below.doc.lastChild);
     // In the first cell of the last row, with a cell beside it on the same line.
     const first = state.apply(state.tr.setSelection(TextSelection.near(state.doc.resolve(state.doc.firstChild!.child(0).nodeSize + 3))));
     expect(first.selection.$head.index(1)).toBe(1);
-    changed = false;
-    expect(exitAtEdge(1)(first, () => { changed = true; })).toBe(true);
-    expect(changed).toBe(false);
+    expect(run(first, exitAtEdge(1))!.doc.childCount).toBe(2);
     // From the header row, Down stays in the table.
     expect(run(atStart(table), exitAtEdge(1))).toBeNull();
   });
 
-  it('spends the arrow at a table that starts the note, and makes nothing above it', () => {
-    const state = atStart('| a | b |\n| --- | --- |\n| 1 | 2 |\n\nafter');
-    let changed = false;
-    expect(exitAtEdge(-1)(state, () => { changed = true; })).toBe(true);
-    expect(changed).toBe(false);
+  it('makes a line above a table that starts the note', () => {
+    const above = run(atStart('| a | b |\n| --- | --- |\n| 1 | 2 |\n\nafter'), exitAtEdge(-1))!;
+    expect(above.doc.firstChild!.type.name).toBe('paragraph');
+    expect(above.doc.child(1).type.name).toBe('table');
+    expect(above.selection.$head.parent).toBe(above.doc.firstChild);
   });
 
   it('does nothing where Down already has somewhere to go, or there is nothing to leave', () => {

@@ -163,6 +163,11 @@ export function moveBlock(up: boolean): Command {
   };
 }
 
+/** Typora's Move Row Up and Down: a table row, and nothing outside a table. */
+export function moveRow(up: boolean): Command {
+  return (state, dispatch) => rowDepth(state.selection.$from) !== null && moveBlock(up)(state, dispatch);
+}
+
 /**
  * Left or right: the column the caret is in, cell by cell down every row.
  *
