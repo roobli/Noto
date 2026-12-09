@@ -44,7 +44,9 @@ import { headingLineInDocument, outlineFromDocument } from './outline';
 import { blockForFragment } from './heading-anchor';
 import { PLUGIN_LIFECYCLE_VERSION, type PluginLifecycleSnapshot } from '../shared/plugins/lifecycle';
 import { rendererProofManifest, sidenotesManifest } from '../shared/plugins/proof-manifests';
-import { chordOfEvent, normalizeChord } from '../shared/shortcuts/chord';
+import { chordOfEvent, displayChord, normalizeChord } from '../shared/shortcuts/chord';
+import { chordFor, keyRemap } from '../shared/shortcuts/bindings';
+import { useMenuCommands } from './shortcuts/commands';
 import { NotoCanvas } from './editor/noto/NotoCanvas';
 import { CodeViewer } from './CodeViewer';
 import type { DocumentCount } from './editor/noto/word-count';
@@ -60,7 +62,7 @@ import { SourceMode } from './SourceMode';
 import { TableDialog } from './TableDialog';
 import { ReloadConfirmDialog } from './ReloadConfirmDialog';
 import { LeaveUnsavedDialog, type LeaveChoice } from './LeaveUnsavedDialog';
-import { GUIDE_EDITION, Shortcuts, tryNeeds, type GuideTry } from './Shortcuts';
+import { GUIDE_EDITION, Shortcuts, guideEntryForCommand, tryNeeds, type GuideTry } from './Shortcuts';
 import { DebugConsole } from './DebugConsole';
 import { RailFooter } from './RailFooter';
 import { Settings, type SettingsSection } from './Settings';
@@ -350,6 +352,8 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
   });
   /** The sheet of what the app can do, on the Help menu. */
   const [shortcuts, setShortcuts] = useState(false);
+  /** Command id to jump to when opening the guide from Settings → Shortcuts. */
+  const [guideFocusCmd, setGuideFocusCmd] = useState<string | null>(null);
   /** Read-only Developer Console sheet (`Option+Cmd+I` / `Ctrl+Alt+I`). */
   const [debugConsole, setDebugConsole] = useState(false);
   /**
@@ -362,6 +366,7 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
   });
   const closeGuide = useCallback(() => {
     setShortcuts(false);
+    setGuideFocusCmd(null);
     setGuideSeen(GUIDE_EDITION);
     try { window.localStorage.setItem(GUIDE_SEEN_KEY, String(GUIDE_EDITION)); } catch { /* Shown again next time, which is harmless. */ }
   }, []);
@@ -1221,6 +1226,19 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
     return () => window.removeEventListener(TOGGLE_CODE_WRAP, toggle);
   }, [changeSettings]);
 
+  // The menu's commands and the keys the reader moved among them: the editor
+  // answers the moved keys, and the palette's own key below follows its own.
+  const keyedCommands = useMenuCommands();
+  const movedKeys = useMemo(() => keyRemap(keyedCommands ?? [], settings.shortcutKeys), [keyedCommands, settings.shortcutKeys]);
+  const commandChord = useCallback((id: string, fallback: string): string | null => {
+    const command = keyedCommands?.find((candidate) => candidate.id === id);
+    return command ? chordFor(command, settings.shortcutKeys) : fallback;
+  }, [keyedCommands, settings.shortcutKeys]);
+  // The key as the reader's platform writes it, or nothing when it has none.
+  const keyLabel = (chord: string | null) => (chord ? displayChord(chord, platform === 'darwin') : '');
+  const commandChordRef = useRef(commandChord);
+  commandChordRef.current = commandChord;
+
   // The width every sheet is drawn at, which ⌘[ and ⌘] step in any of them.
   const sheetWidth = useMemo<SheetWidthControl>(() => ({
     width: settings.sheetWidth,
@@ -1294,7 +1312,7 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
       // menu answers first and this never runs; elsewhere, and for a press
       // a test synthesises, this is the way in. It was Command-K, which the
       // Format menu's Hyperlink has held since the palette moved.
-      if (chord === 'Mod+Shift+P') {
+      if (chord === commandChordRef.current('command-palette', 'Mod+Shift+P')) {
         event.preventDefault();
         // Same reason as the menu path: preferences is modal, and its scrim
         // would sit over the palette and swallow every click on a command.
@@ -3693,6 +3711,12 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
         pluginDetailName={prefs.pluginDetailName}
         themeProblem={themeProblem}
         onReloadCss={() => setThemeReload((current) => current + 1)}
+        inGuide={(commandId) => guideEntryForCommand(commandId, platform === 'darwin') !== null}
+        onShowInGuide={(commandId) => {
+          closeSettings();
+          setGuideFocusCmd(commandId);
+          setShortcuts(true);
+        }}
         plugins={(
           <PluginCenter api={window.notoDesktop} snapshots={pluginSnapshots}
             availability={pluginAvailability} open
@@ -3710,6 +3734,12 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
         data-source-mode={sourceMode ? 'on' : undefined}
       >
         {shortcuts && <Shortcuts mac={platform === 'darwin'} sheet={sheetWidth} seen={guideSeen} onClose={closeGuide} onTry={tryGuide}
+          shortcutKeys={settings.shortcutKeys}
+          disabledShortcuts={settings.disabledShortcuts}
+          plugins={pluginHotkeys}
+          onKeyChange={(change) => changeSettings({ shortcutKeys: change.keys, disabledShortcuts: change.disabled })}
+          focusCommandId={guideFocusCmd}
+          onOpenShortcutsSettings={() => openSettings('shortcuts')}
           unavailable={(action) => tryNeeds(action, { folder: folder.root !== null, note: active !== null })} />}
         {debugConsole && <DebugConsole sheet={sheetWidth} onClose={() => setDebugConsole(false)} />}
         {leaveAsk && <LeaveUnsavedDialog name={leaveAsk.name} onChoose={leaveAsk.answer} />}
@@ -3836,6 +3866,7 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
                 remoteImages={settings.remoteImages}
                 webEmbeds={settings.webEmbeds}
                 disabledShortcuts={settings.disabledShortcuts}
+                movedKeys={movedKeys}
                 typewriterMode={settings.typewriterMode}
                 autoPair={settings.autoPair}
                 todoCheckTime={settings.todoCheckTime}
@@ -3928,8 +3959,8 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
                     onNewNote={() => void window.notoWorkspace.newFile({ version: 1, requestId: rid('new-file') })}
                     onQuickOpen={() => { void ensureFileIndex(); setQuickOpen({ open: true, mode: 'files' }); }}
                     onOpenFolder={chooseFolder}
-                    quickOpenKey={platform === 'darwin' ? '⌘P' : 'Ctrl+P'}
-                    newNoteKey={platform === 'darwin' ? '⌘N' : 'Ctrl+N'}
+                    quickOpenKey={keyLabel(commandChord('quick-open', 'Mod+P'))}
+                    newNoteKey={keyLabel(commandChord('new-file', 'Mod+N'))}
                   />
               : <section className="empty-state" data-testid="empty-state">
                   <p className="empty-lead">Open a folder or a file.</p>

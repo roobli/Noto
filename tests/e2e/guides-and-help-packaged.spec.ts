@@ -326,6 +326,9 @@ test('the Help menu says what the app can do', async () => {
     await page.getByTestId('shortcuts-search').fill('nothing like this');
     await expect(panel).toContainText('Nothing here matches that.');
 
+    // First Escape clears the search query; second closes the guide.
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('shortcuts-search')).toHaveValue('');
     await page.keyboard.press('Escape');
     await expect(panel).toHaveCount(0);
   } finally {

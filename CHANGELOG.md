@@ -9,6 +9,23 @@ How releases are made, and what each channel receives, is in
 
 ## [Unreleased]
 
+### Added
+
+- **Rebindable shortcuts, wired through Settings and the guide.** Menu
+  commands can now be given a new key, moved off another command's key
+  with a one-click swap, cleared, switched off, or put back to default
+  from either Settings -> Shortcuts or directly inside the `?` guide. The
+  menu bar, editor keymap, command palette, and guide read from one live
+  binding table (`shortcutKeys`).
+- **Hand-drawn interactive guide in `?`.** Every keyed menu command and
+  major Noto capability is listed in What Noto Can Do, paired with a
+  dedicated hand-drawn ink stage (an interactive practice table that obeys
+  your live shortcuts, plus animated page and miniature-window scenes for
+  navigation, editing, rail views, Quick Open, Note Info, memory, and the
+  file tree). The stage sits beside the list on wide sheets and inline
+  inside the picked row on narrow sheets so it never covers scrolling
+  rows.
+
 ### Changed
 
 - **Tables take Typora's keys.** Enter goes down the column with the cell's
