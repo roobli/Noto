@@ -127,10 +127,19 @@ function decorateLink(match: WikiLinkMatch, active: boolean): Decoration[] {
   return decorations;
 }
 
+/**
+ * Text that is code: `[[a|b]]` written in backticks or a fence is text about a
+ * link, so it is drawn whole rather than muted down to its label.
+ */
+function isCodeText(node: ProseNode): boolean {
+  return node.marks.some((mark) => mark.type.spec.code === true);
+}
+
 function wikiDecorations(state: EditorState): DecorationSet {
   const decorations: Decoration[] = [];
   state.doc.descendants((node, position) => {
-    if (!node.isText || node.text === undefined) return true;
+    if (node.isTextblock && node.type.spec.code) return false;
+    if (!node.isText || node.text === undefined || isCodeText(node)) return true;
     for (const match of findWikiLinks(node.text, position)) {
       decorations.push(...decorateLink(match, false));
     }
@@ -162,7 +171,7 @@ export function wikiMatchesInBlock(block: ProseNode, position: number): WikiLink
   const matches: WikiLinkMatch[] = [];
   const contentStart = position + 1;
   block.forEach((child, offset) => {
-    if (!child.isText || child.text === undefined) return;
+    if (!child.isText || child.text === undefined || isCodeText(child)) return;
     matches.push(...findWikiLinks(child.text, contentStart + offset));
   });
   return matches;
