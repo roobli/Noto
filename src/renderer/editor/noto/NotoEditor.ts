@@ -74,6 +74,7 @@ import { notoInputRules, type InputRuleOptions } from './input-rules';
 import { EDITOR_COMMANDS, insertTable, notoKeymap } from './keymap';
 import { sortTasks, toggleTaskStatus, type TaskStampOptions } from './todo-manager';
 import { activeNodePlugin } from './active-node-plugin';
+import { containerAt, htmlContainersKey, htmlContainersPlugin, isOpen, setOpenByDefault } from './html-containers';
 import { markBoundaryPlugin } from './mark-boundary';
 import { pointerHoldPlugin } from './pointer-hold';
 import { viewportLayoutPlugin } from './viewport-layout';
@@ -118,6 +119,11 @@ import { caretPlugin } from './caret-plugin';
 import { rootSpellCheck, SPELL_CHECK_RESCAN, spellCheckScopeKey, spellCheckScopePlugin } from './spell-check-scope';
 import { movedKeysPlugin } from './moved-keys';
 import { NO_REMAP, type KeyRemap } from '../../../shared/shortcuts/bindings';
+
+/** A collapsible section's right-click lines: write `open`, take it away, or open or close it for now. */
+const SECTION_OPEN = 'noto.section-open-default';
+const SECTION_CLOSED = 'noto.section-closed-default';
+const SECTION_TOGGLE = 'noto.section-toggle';
 
 /** How long after the last keystroke the document is counted. */
 /** Save captures kept unresolved at once; a commit for an older one stays dirty. */
@@ -518,6 +524,9 @@ export class NotoEditor implements NotoEditorPort {
       tableContextPress(),
       notoTableEditing(),
       activeNodePlugin(),
+      // Before the viewport plugins: a closed section's blocks are hidden by
+      // its decorations, and Down past a closed section is its key.
+      htmlContainersPlugin(),
       viewportLayoutPlugin(),
       viewportStubPlugin(),
       spellCheckScopePlugin(() => this.spellCheck),
@@ -1267,8 +1276,18 @@ export class NotoEditor implements NotoEditorPort {
     // what the click is about comes first.
     this.contextPicture = pictureAt(view.state, pos, hit);
     const pictures = pictureContextItems(view.state, pos, hit);
+    // A collapsible section's summary: whether the file opens it.
+    const section = containerAt(view.state, pos);
+    this.contextSection = section?.opener ?? null;
+    const sections: EditorContextItem[] = section ? [{
+      title: section.openByDefault ? 'Start Closed (remove open)' : 'Open by Default (write open)',
+      command: section.openByDefault ? SECTION_CLOSED : SECTION_OPEN,
+    }, {
+      title: isOpen(htmlContainersKey.getState(view.state)!, section) ? 'Close Section' : 'Open Section',
+      command: SECTION_TOGGLE,
+    }] : [];
     // Main shows eight at most; a picture's own lines go first, then the history, before a table's.
-    const items = [...pictures, ...tableContextItems(view.state, pos), ...editorExtensions.contextItems(view, { pos, element: hit })];
+    const items = [...pictures, ...sections, ...tableContextItems(view.state, pos), ...editorExtensions.contextItems(view, { pos, element: hit })];
     return pictures.length > 0 ? [...pictures, ...history].slice(0, 8) : [...items, ...history].slice(0, 8);
   }
 
@@ -1276,6 +1295,8 @@ export class NotoEditor implements NotoEditorPort {
   private contextPassage: string | null = null;
   /** The picture a right click was on, for its zoom when one is chosen. */
   private contextPicture: number | null = null;
+  /** The collapsible section a right click was on, by its opener. */
+  private contextSection: number | null = null;
 
   /** The text the last commit has for the top-level block holding `pos`; null where git has none. */
   private passageAt(pos: number): string | null {
@@ -1311,6 +1332,20 @@ export class NotoEditor implements NotoEditorPort {
     // Bold from the menu while a sidenote is being written would bold the
     // note's words behind the field, not anything in it.
     if (this.fieldFocused(view)) return false;
+    if (name === SECTION_OPEN || name === SECTION_CLOSED || name === SECTION_TOGGLE) {
+      const opener = this.contextSection;
+      this.contextSection = null;
+      if (opener === null) return false;
+      if (name === SECTION_TOGGLE) {
+        const found = htmlContainersKey.getState(view.state);
+        const section = found?.containers.find((one) => one.opener === opener);
+        if (!found || !section) return false;
+        view.dispatch(view.state.tr.setMeta(htmlContainersKey, { opener, open: !isOpen(found, section) }));
+        return true;
+      }
+      if (this.readOnly) return false;
+      return setOpenByDefault(view, opener, name === SECTION_OPEN);
+    }
     if (name.startsWith('noto.image-zoom-')) {
       if (this.readOnly) return false;
       const at = this.contextPicture;

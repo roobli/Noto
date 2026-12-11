@@ -16,6 +16,7 @@
 import { DOMSerializer, Fragment, Slice, type Mark, type Node } from 'prosemirror-model';
 import { TextSelection, type EditorState } from 'prosemirror-state';
 import { notoSchema } from '../../../shared/markdown/v3/pm/schema';
+import { containersAsHtml } from './html-containers';
 import { blockToMarkdown } from '../../../shared/markdown/v3/pm/to-mdast';
 
 /**
@@ -272,6 +273,14 @@ const EDITING_ATTRIBUTES = [
 export function documentDomToHtml(root: HTMLElement): string {
   const copy = root.cloneNode(true) as HTMLElement;
   transferDiagramDrawings(root, copy);
+  // A `<details>` or centred `<div>` written around markdown is drawn as
+  // decorations on separate blocks; the page gets the element itself, open.
+  containersAsHtml(copy);
+  // A maths fence is the formula it draws, not its source.
+  copy.querySelectorAll('pre[data-lang="math"]').forEach((fence) => {
+    const drawn = fence.querySelector<HTMLElement>('.noto-fence-math');
+    if (drawn?.dataset.state === 'rendered') fence.replaceWith(drawn);
+  });
   copy.querySelectorAll(CHROME).forEach((node) => node.remove());
   copy.querySelectorAll('*').forEach((node) => {
     for (const attribute of EDITING_ATTRIBUTES) node.removeAttribute(attribute);

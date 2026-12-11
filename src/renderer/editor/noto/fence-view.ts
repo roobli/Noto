@@ -32,6 +32,12 @@ import { LanguagePicker } from './language-picker';
 import { languageName, PLAIN_TEXT } from './languages';
 import { DiagramFrame, isDiagramLanguage } from './diagram-frame';
 import { TimelineFrame, isTimelineLanguage } from './timeline';
+import { renderDisplayMath } from './math-view';
+
+/** GitHub's display maths fence: drawn as a `$$` block is, the source shown while edited. */
+function isMathLanguage(lang: string): boolean {
+  return lang.trim().toLowerCase() === 'math';
+}
 import { copyThroughSelection } from './clipboard';
 
 /** How long "Copied" stays before the button says "Copy" again. */
@@ -62,6 +68,8 @@ export class FenceView implements NodeView {
   private diagram: DiagramFrame | null = null;
   /** Present while the fence is a timeline. */
   private timeline: TimelineFrame | null = null;
+  /** The typeset formula of a `math` fence, and the source it was set from. */
+  private math: { readonly dom: HTMLElement; source: string | null } | null = null;
   private copiedTimer: ReturnType<typeof setTimeout> | null = null;
   /**
    * Where each line starts, from the top of the code, while lines wrap; null
@@ -419,6 +427,29 @@ export class FenceView implements NodeView {
     } else if (this.diagram !== null) {
       this.diagram.destroy();
       this.diagram = null;
+    }
+
+    // A maths fence, as GitHub draws it: typeset, with the source back while
+    // the caret is in it. A press on the formula puts the caret in the source.
+    if (isMathLanguage(lang)) {
+      if (this.math === null) {
+        const dom = document.createElement('div');
+        dom.className = 'noto-fence-math';
+        dom.contentEditable = 'false';
+        dom.addEventListener('mousedown', (event) => {
+          event.preventDefault();
+          this.caretToLine(0);
+        });
+        this.math = { dom, source: null };
+        this.dom.append(dom);
+      }
+      if (this.math.source !== this.node.textContent) {
+        this.math.source = this.node.textContent;
+        renderDisplayMath(this.math.dom, this.node.textContent);
+      }
+    } else if (this.math !== null) {
+      this.math.dom.remove();
+      this.math = null;
     }
 
     // A timeline fence paints a chronology beside the source; a press on the

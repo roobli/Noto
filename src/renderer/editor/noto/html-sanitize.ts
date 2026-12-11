@@ -260,6 +260,7 @@ export function inertDocument(): Document {
  */
 export function sanitizeHtml(html: string, into: Document = inertDocument()): DocumentFragment {
   const parsed = new DOMParser().parseFromString(`<body>${html}</body>`, 'text/html');
+  choosePictureSources(parsed, colorScheme());
   const walk = (source: Node, target: Node): void => {
     for (const child of [...source.childNodes]) {
       if (child.nodeType === Node.TEXT_NODE) {
@@ -290,6 +291,32 @@ export function sanitizeHtml(html: string, into: Document = inertDocument()): Do
   const fragment = into.createDocumentFragment();
   walk(parsed.body, fragment);
   return fragment;
+}
+
+/** The theme the window is drawn in, which a `<picture>`'s sources are chosen by. */
+function colorScheme(): 'light' | 'dark' {
+  return globalThis.document?.documentElement?.dataset.theme === 'dark' ? 'dark' : 'light';
+}
+
+/**
+ * GitHub's dark-mode picture: a `<picture>` whose `<source>` names
+ * `prefers-color-scheme`. The source matching the window's theme gives the
+ * `<img>` its address, as a browser would, before the sources are dropped
+ * with the rest of what cannot load by itself. A source with no media, or
+ * another media query, is left to the `<img>` it falls back to.
+ */
+export function choosePictureSources(parsed: Document, scheme: 'light' | 'dark'): void {
+  for (const picture of parsed.querySelectorAll('picture')) {
+    const img = picture.querySelector('img');
+    if (!img) continue;
+    for (const source of picture.querySelectorAll('source')) {
+      const media = (source.getAttribute('media') ?? '').toLowerCase().replace(/\s+/g, '');
+      if (media !== `(prefers-color-scheme:${scheme})`) continue;
+      const address = (source.getAttribute('srcset') ?? '').trim().split(/\s+/)[0]?.replace(/,$/, '');
+      if (address) img.setAttribute('src', address);
+      break;
+    }
+  }
 }
 
 const SVG_NS = 'http://www.w3.org/2000/svg';

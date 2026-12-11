@@ -8,7 +8,7 @@
  * A unit test verifies that every non-role keyed menu command appears here.
  */
 
-export const GUIDE_EDITION = 12;
+export const GUIDE_EDITION = 13;
 
 /** What a Try It / Show Me button opens in the live window. */
 export type GuideTry =
@@ -227,10 +227,11 @@ export function guideChapters(mac: boolean): GuideChapter[] {
           id: 'rail-changes',
           title: 'Show Changes',
           commands: ['toggle-changes'],
-          what: 'The rail’s Changes view: every file the tree shows that differs from the last git commit (notes, HTML, code and pictures) as a short tree.',
+          keys: ['1 2 3 4', '[ ]'],
+          what: 'The rail’s Changes view, at four scopes: everything uncommitted, the staged part, the unstaged part, or what a commit did, stepping back through history with [ and ]. Rows show lines added and removed; pressing one opens it with its diff, whose bar switches scope too.',
           needs: 'The folder is in git.',
           scene: 'win-rail',
-          since: 12,
+          since: 13,
           tryIt: 'changes',
         },
         {
@@ -402,6 +403,13 @@ export function guideChapters(mac: boolean): GuideChapter[] {
           what: 'Right-click offers Format, Paragraph, Insert and Copy as Markdown. Long lines in a code block wrap under their one line number; Wrap in the corner toggles it.',
           since: 8,
         },
+        {
+          id: 'github-html',
+          title: 'Collapsible sections, GitHub’s way',
+          keys: ['<details>', `${alt(mac)}click edits`, '```math'],
+          what: 'A <details> written around Markdown folds on the page, closed unless the file says open; its summary opens it, a search opens it, and right-click writes open into the file. A centred <div> centres what it holds, a ```math fence is typeset, and a <picture> shows its dark source in the dark theme.',
+          since: 13,
+        },
       ],
     },
     {
@@ -413,8 +421,9 @@ export function guideChapters(mac: boolean): GuideChapter[] {
           id: 'source-mode',
           title: 'Source Code Mode',
           commands: ['source-code-mode'],
-          what: 'Show the whole note as the exact Markdown text it is saved as.',
+          what: 'Show the whole note as the exact Markdown text it is saved as. The caret stays on the same character, at the same height on the page, going in and coming back.',
           scene: 'page-source-mode',
+          since: 13,
         },
         {
           id: 'block-source',
@@ -454,6 +463,13 @@ export function guideChapters(mac: boolean): GuideChapter[] {
       title: 'Files, tabs & settings',
       lead: 'Create, open, save, reopen and configure.',
       entries: [
+        {
+          id: 'file-removed',
+          title: 'A note deleted on disk',
+          keys: ['Restore', 'Discard', `${shift(mac)}${mod('T', mac)}`],
+          what: 'When another program deletes an open note, its name is struck through and you choose: Restore writes it back, Save a copy puts it elsewhere, Discard lets it go with Undo, and Reopen Closed File brings it back later in the session.',
+          since: 13,
+        },
         {
           id: 'new-file-folder',
           title: 'New Note & New Folder',

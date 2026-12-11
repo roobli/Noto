@@ -1098,8 +1098,11 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
     const apply = () => {
       const resolved = settings.theme === 'system' ? (media.matches ? 'dark' : 'light') : settings.theme;
       setTheme(resolved);
+      const changed = globalThis.document.documentElement.dataset.theme !== resolved;
       globalThis.document.documentElement.dataset.theme = resolved;
       globalThis.document.documentElement.style.colorScheme = resolved;
+      // A `<picture>` in a note picks its source by the theme.
+      if (changed) for (const editor of editorsRef.current.values()) editor.refreshImages();
     };
     apply();
     // Following the system means reacting when it changes, not only at launch.
