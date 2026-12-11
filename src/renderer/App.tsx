@@ -2355,6 +2355,18 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
         const { version: _version, ...history } = result.value;
         return history;
       },
+      scope: async (scope, back) => {
+        const result = await window.notoWorkspace.gitScope({ version: 1, requestId: rid('git-scope'), scope, back });
+        if (!result.ok) return null;
+        const { version: _version, ...answer } = result.value;
+        return answer;
+      },
+      scopeTexts: async (filePath, scope, back) => {
+        const result = await window.notoWorkspace.gitScopeDiff({ version: 1, requestId: rid('git-scope-diff'), path: filePath, scope, back });
+        if (!result.ok) return null;
+        const { version: _version, ...texts } = result.value;
+        return texts;
+      },
     });
     slotState.setMemoryBackend({
       about: async (filePath) => {

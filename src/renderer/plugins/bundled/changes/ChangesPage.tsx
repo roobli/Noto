@@ -1,27 +1,54 @@
 /**
- * Changes: the files the tree shows that differ from the last commit.
+ * Changes: what changed in the open folder, at the scope the reader asks.
  *
  * The file tree marks changed notes where they sit, which answers "is this
  * note changed". This answers "what did I change": every changed note in one
- * short tree, ready to open, the view `git status` gives in a terminal. A
- * deleted note is listed, struck through, since it has no file to open.
+ * short tree, the view `git status` gives in a terminal. Two questions, so
+ * two controls: what is not committed yet (all of it, the staged part, or the
+ * rest), or what a commit did, stepping back through history. Pressing a note
+ * opens it with its diff at that scope over the page; a deleted note, which
+ * has no file to open, opens the diff alone. Read only: nothing here stages
+ * or commits.
  */
 
-import { useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import type { CSSProperties } from 'react';
-import type { RailPageHost } from '../../slots';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import type { CSSProperties, KeyboardEvent } from 'react';
+import type { DiffAction, DiffRequest, GitScope, GitScopeAnswer, RailPageHost } from '../../slots';
 import { FileGlyph, FolderGlyph, GitMark, sizeTreeGuides } from '../../ui-kit';
 import { changeCounts, changeTree, type ChangeNode } from './tree';
 
 const WORDS = { modified: 'Changed', new: 'New', deleted: 'Deleted' } as const;
+const SCOPE_WORDS: Readonly<Record<GitScope, string>> = {
+  all: 'Uncommitted', staged: 'Staged', unstaged: 'Unstaged', commit: 'Last commit',
+};
+const SCOPES: readonly GitScope[] = ['all', 'staged', 'unstaged', 'commit'];
+const SCOPE_KEYS: Readonly<Record<string, GitScope>> = { 1: 'all', 2: 'staged', 3: 'unstaged', 4: 'commit' };
 
-function Level({ nodes, depth, active, folded, onFold, onOpen, onMenu }: {
+/** What a row says beyond its name: lines added and removed, and whether it is part staged. */
+interface RowFacts {
+  readonly added: number | null;
+  readonly removed: number | null;
+  readonly half: boolean;
+}
+
+function Stat({ facts }: { facts: RowFacts | undefined }) {
+  if (!facts || (facts.added === null && facts.removed === null)) return null;
+  return (
+    <span className="changes-stat" aria-label={`${facts.added ?? 0} lines added, ${facts.removed ?? 0} removed`}>
+      {facts.added ? <span className="is-added">+{facts.added}</span> : null}
+      {facts.removed ? <span className="is-removed">−{facts.removed}</span> : null}
+    </span>
+  );
+}
+
+function Level({ nodes, depth, active, folded, facts, onFold, onOpen, onMenu }: {
   nodes: readonly ChangeNode[];
   depth: number;
   active: string | null;
   folded: ReadonlySet<string>;
+  facts: ReadonlyMap<string, RowFacts>;
   onFold: (key: string) => void;
-  onOpen: (path: string) => void;
+  onOpen: (path: string, deleted: boolean) => void;
   onMenu: (path: string, kind: 'file' | 'directory') => void;
 }) {
   return (
@@ -41,21 +68,22 @@ function Level({ nodes, depth, active, folded, onFold, onOpen, onMenu }: {
                 </span>
                 <span className="tree-name">{node.name}</span>
               </button>
-              {open && <Level nodes={node.children} depth={depth + 1} active={active} folded={folded} onFold={onFold} onOpen={onOpen} onMenu={onMenu} />}
+              {open && <Level nodes={node.children} depth={depth + 1} active={active} folded={folded} facts={facts} onFold={onFold} onOpen={onOpen} onMenu={onMenu} />}
             </div>
           );
         }
         const isActive = node.path === active;
         const deleted = node.change === 'deleted';
+        const about = facts.get(node.path);
         return (
           <div className={isActive ? 'tree-node tree-node-active' : 'tree-node'} key={node.path}>
             <button type="button"
               className={`tree-row tree-file${isActive ? ' tree-file-active' : ''}${deleted ? ' changes-deleted' : ''}`}
               data-testid="changes-file" data-path={node.path} data-change={node.change}
-              title={`${node.name}, ${WORDS[node.change]}`}
+              data-half={about?.half ? 'true' : undefined}
+              title={`${node.name}, ${WORDS[node.change]}${about?.half ? ', part staged' : ''}`}
               aria-current={isActive ? 'true' : undefined}
-              aria-disabled={deleted ? 'true' : undefined}
-              onClick={() => { if (!deleted) onOpen(node.path); }}
+              onClick={() => onOpen(node.path, deleted)}
               // The same menu as the row in the file tree. A deleted note has no file for it to act on.
               onContextMenu={(event) => { event.preventDefault(); if (!deleted) onMenu(node.path, 'file'); }}>
               <span className="tree-leading">
@@ -63,7 +91,9 @@ function Level({ nodes, depth, active, folded, onFold, onOpen, onMenu }: {
                 <FileGlyph />
               </span>
               <span className="tree-name">{node.name}</span>
-              {deleted ? <span className="changes-deleted-mark" aria-hidden="true" /> : <GitMark kind={node.change} />}
+              <Stat facts={about} />
+              {deleted ? <span className="changes-deleted-mark" aria-hidden="true" />
+                : about?.half ? <span className="changes-half-mark" aria-hidden="true" /> : <GitMark kind={node.change} />}
               {deleted && <span className="tree-git-words">, {WORDS.deleted}</span>}
             </button>
           </div>
@@ -71,6 +101,14 @@ function Level({ nodes, depth, active, folded, onFold, onOpen, onMenu }: {
       })}
     </div>
   );
+}
+
+const baseName = (target: string) => target.split(/[\\/]/).filter(Boolean).pop() ?? target;
+
+function when(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  return date.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
 
 export function ChangesPage({ host }: { host: RailPageHost }) {
@@ -87,37 +125,174 @@ export function ChangesPage({ host }: { host: RailPageHost }) {
     if (next.has(key)) next.delete(key); else next.add(key);
     return next;
   }), []);
-  const onOpen = useCallback((path: string) => host.openNote(path), [host]);
   const onMenu = useCallback((path: string, kind: 'file' | 'directory') => host.showFileMenu(path, kind), [host]);
 
+  const [scope, setScope] = useState<GitScope>('all');
+  const [back, setBack] = useState(0);
   const current = marks && root && marks.root === root ? marks : null;
-  // Git's paths are under the folder's real location, which a link or a
-  // Windows short name makes differ from the name the window was given.
+  const repository = current?.repository === true;
+
+  // The uncommitted answer always, for the counts beside each scope and the
+  // lines of each row; the chosen scope's own when it is another. Asked
+  // again whenever the marks move, which is whenever git's view changed.
+  const [uncommitted, setUncommitted] = useState<GitScopeAnswer | null>(null);
+  const [chosen, setChosen] = useState<GitScopeAnswer | null>(null);
+  useEffect(() => {
+    if (!git || !repository) { setUncommitted(null); return undefined; }
+    let live = true;
+    void git.scope('all', 0).then((answer) => { if (live) setUncommitted(answer); });
+    return () => { live = false; };
+  }, [git, repository, current]);
+  useEffect(() => {
+    if (!git || !repository || scope === 'all') { setChosen(null); return undefined; }
+    let live = true;
+    void git.scope(scope, scope === 'commit' ? back : 0).then((answer) => { if (live) setChosen(answer); });
+    return () => { live = false; };
+  }, [git, repository, current, scope, back]);
+
   // Inside the folder the tree is focused on, unless widened to the whole
   // vault. Git names files under the folder's real location, so the focus is
   // moved there before it is compared.
   const realRoot = current ? current.realRoot ?? root : root;
   const narrowedTo = focus && !wide && current ? `${realRoot}${focus.slice(root.length)}` : null;
-  const files = useMemo(() => {
-    if (!current) return [];
-    if (narrowedTo === null) return current.files;
-    return current.files.filter(([file]) => file.startsWith(`${narrowedTo}/`) || file.startsWith(`${narrowedTo}\\`));
-  }, [current, narrowedTo]);
-  const tree = useMemo(() => (current ? changeTree(narrowedTo ?? realRoot, files) : []), [current, narrowedTo, realRoot, files]);
-  const counts = useMemo(() => changeCounts(files), [files]);
+  const inside = useCallback((file: string) => narrowedTo === null
+    || file.startsWith(`${narrowedTo}/`) || file.startsWith(`${narrowedTo}\\`), [narrowedTo]);
+
+  // The rows: the marks at once for the uncommitted scope (the answer with
+  // lines follows), and the chosen scope's answer for the others.
+  const answer = scope === 'all' ? (uncommitted?.state === 'ok' ? uncommitted : null)
+    : chosen && chosen.scope === scope && (scope !== 'commit' || chosen.back === back) ? chosen : null;
+  const rows = useMemo((): ReadonlyArray<readonly [string, 'modified' | 'new' | 'deleted']> => {
+    if (answer) return answer.files.filter((file) => inside(file.path)).map((file) => [file.path, file.change] as const);
+    if (scope === 'all' && current) return current.files.filter(([file]) => inside(file));
+    return [];
+  }, [answer, scope, current, inside]);
+  const facts = useMemo(() => {
+    const map = new Map<string, RowFacts>();
+    for (const file of answer?.files ?? []) {
+      map.set(file.path, { added: file.added, removed: file.removed, half: scope === 'all' && file.staged && file.unstaged });
+    }
+    return map;
+  }, [answer, scope]);
+  const tree = useMemo(() => (current ? changeTree(narrowedTo ?? realRoot, rows) : []), [current, narrowedTo, realRoot, rows]);
+  const counts = useMemo(() => changeCounts(rows), [rows]);
+  const scopeCounts = useMemo(() => {
+    const files = uncommitted?.state === 'ok' ? uncommitted.files.filter((file) => inside(file.path)) : null;
+    return {
+      all: files ? files.length : current ? current.files.filter(([file]) => inside(file)).length : null,
+      staged: files ? files.filter((file) => file.staged).length : null,
+      unstaged: files ? files.filter((file) => file.unstaged).length : null,
+    };
+  }, [uncommitted, current, inside]);
+
   const body = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (body.current) sizeTreeGuides(body.current);
   }, [tree, folded]);
 
+  /*
+   * The diff over the page, at a scope. Its bar has the four scopes, and
+   * Older and Newer for a commit, so the comparison can change without
+   * leaving the note. Read from refs, since its buttons outlive this render.
+   */
+  const state = useRef({ scope, back });
+  state.current = { scope, back };
+  const showDiff = useCallback(async (filePath: string, at: GitScope, steps: number): Promise<void> => {
+    if (!git) return;
+    const [texts, about] = await Promise.all([
+      git.scopeTexts(filePath, at, steps),
+      at === 'commit' ? git.scope('commit', steps) : Promise.resolve(null),
+    ]);
+    if (!texts) return;
+    const commit = about?.commit ?? null;
+    const go = (scopeTo: GitScope, stepsTo: number) => {
+      setScope(scopeTo);
+      setBack(stepsTo);
+      void showDiff(filePath, scopeTo, stepsTo);
+    };
+    const actions: DiffAction[] = SCOPES.map((one, index) => ({
+      id: `scope-${one}`,
+      label: SCOPE_WORDS[one],
+      title: `${SCOPE_WORDS[one]} (${index + 1})`,
+      pressed: one === at,
+      run: () => go(one, one === 'commit' ? (at === 'commit' ? steps : 0) : 0),
+    }));
+    if (at === 'commit') {
+      actions.push(
+        { id: 'older', label: 'Older', title: 'The commit before ([)', ...(about?.more ? {} : { unavailable: 'No older commit touched this folder' }), run: () => go('commit', steps + 1) },
+        { id: 'newer', label: 'Newer', title: 'The commit after (])', ...(steps > 0 ? {} : { unavailable: 'This is the newest commit' }), run: () => go('commit', steps - 1) },
+      );
+    }
+    const scopeLine = at === 'commit'
+      ? (commit ? `${commit.short} · ${commit.subject} · ${when(commit.date)}` : 'No commit that far back')
+      : SCOPE_WORDS[at];
+    const request: DiffRequest = {
+      title: baseName(filePath),
+      detail: texts.found ? scopeLine : `${scopeLine} · no change to this note here`,
+      before: { label: texts.beforeLabel || SCOPE_WORDS[at], text: texts.before ?? '' },
+      after: { label: texts.afterLabel || SCOPE_WORDS[at], text: texts.after ?? (texts.found ? '' : texts.before ?? '') },
+      actions,
+      keys: { 1: 'scope-all', 2: 'scope-staged', 3: 'scope-unstaged', 4: 'scope-commit', ...(at === 'commit' ? { '[': 'older', ']': 'newer' } : {}) },
+    };
+    host.showDiff(request);
+  }, [git, host]);
+
+  // A note pressed is opened first, and its diff shown once it is in front:
+  // the diff view closes when the note in front changes.
+  const waiting = useRef<string | null>(null);
+  const onOpen = useCallback((filePath: string, deleted: boolean) => {
+    const { scope: at, back: steps } = state.current;
+    if (deleted || host.activeNote() === filePath) {
+      void showDiff(filePath, at, at === 'commit' ? steps : 0);
+      return;
+    }
+    waiting.current = filePath;
+    host.openNote(filePath);
+  }, [host, showDiff]);
+  useEffect(() => {
+    const filePath = waiting.current;
+    if (filePath === null || active !== filePath) return;
+    waiting.current = null;
+    const { scope: at, back: steps } = state.current;
+    void showDiff(filePath, at, at === 'commit' ? steps : 0);
+  }, [active, showDiff]);
+
+  // A scope that takes away the control holding the keys (the uncommitted
+  // row goes when the commit is chosen) hands them to the axis, which is
+  // always there, so 1 to 4 and [ ] keep working.
+  const page = useRef<HTMLDivElement>(null);
+  const keepKeys = useRef(false);
+  const pick = useCallback((next: GitScope) => {
+    keepKeys.current = page.current?.contains(document.activeElement) === true;
+    setScope(next);
+    if (next !== 'commit') setBack(0);
+  }, []);
+  useLayoutEffect(() => {
+    if (!keepKeys.current) return;
+    keepKeys.current = false;
+    const holder = page.current;
+    if (!holder || holder.contains(document.activeElement)) return;
+    holder.querySelector<HTMLElement>(scope === 'commit' ? '[data-testid="changes-axis-commit"]' : '[data-testid="changes-axis-uncommitted"]')?.focus();
+  }, [scope]);
+  const onKeyDown = useCallback((event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    const next = SCOPE_KEYS[event.key];
+    if (next) { event.preventDefault(); pick(next); return; }
+    if (state.current.scope !== 'commit') return;
+    if (event.key === '[' && chosen?.more) { event.preventDefault(); setBack((steps) => steps + 1); }
+    if (event.key === ']' && state.current.back > 0) { event.preventDefault(); setBack((steps) => Math.max(0, steps - 1)); }
+  }, [chosen, pick]);
+
   if (!root) return <p className="rail-empty">Open a folder to see what changed in it.</p>;
   if (!git) return <p className="rail-empty">Changes needs to read git.</p>;
-  if (!current || current.repository !== true) {
+  if (!current || !repository) {
     return <p className="rail-empty" data-testid="changes-not-git">This folder is not in git, or git could not be read.</p>;
   }
-  const focusName = focus ? focus.split(/[\\/]/).filter(Boolean).pop() ?? focus : '';
+
+  const focusName = focus ? baseName(focus) : '';
   // The scope, when the tree is focused: the folder, or the whole vault, and
   // a press (or Alt-Command-A) changes between them.
+  const total = scope === 'all' && uncommitted?.state !== 'ok' ? current.files.length : (answer?.files.length ?? 0);
   const scopeLine = focus ? (
     <p className="changes-scope" data-testid="changes-scope">
       <button type="button" className={wide ? 'scope-chip is-whole' : 'scope-chip'} data-testid="changes-scope-chip"
@@ -125,32 +300,71 @@ export function ChangesPage({ host }: { host: RailPageHost }) {
         onClick={() => host.setScopeWide(!wide)}>
         {wide ? 'Whole vault' : focusName}
       </button>
-      <span>{wide ? `${current.files.length} changed` : `${files.length} of ${current.files.length}`}</span>
+      <span>{wide ? `${total} changed` : `${rows.length} of ${total}`}</span>
     </p>
   ) : null;
-  if (tree.length === 0) {
-    return (
-      <div className="changes-page" data-testid="changes-page">
-        {scopeLine}
-        <p className="rail-empty" data-testid="changes-empty">
-          {narrowedTo !== null && current.files.length > 0 ? `Nothing has changed in ${focusName}.` : 'Nothing has changed since the last commit.'}
-        </p>
+
+  const axis = (
+    <div className="changes-axis" role="group" aria-label="Compare" data-testid="changes-axis">
+      <button type="button" aria-pressed={scope !== 'commit'} data-testid="changes-axis-uncommitted"
+        title="What is not committed yet (1)" onClick={() => pick('all')}>Uncommitted</button>
+      <button type="button" aria-pressed={scope === 'commit'} data-testid="changes-axis-commit"
+        title="What a commit did (4)" onClick={() => pick('commit')}>Last commit</button>
+    </div>
+  );
+  const sub = scope !== 'commit' ? (
+    <div className="changes-sub" role="group" aria-label="Which uncommitted changes" data-testid="changes-sub">
+      {(['all', 'staged', 'unstaged'] as const).map((one, index) => (
+        <button key={one} type="button" aria-pressed={scope === one} data-testid={`changes-scope-${one}`}
+          title={`${one === 'all' ? 'Everything not committed' : one === 'staged' ? 'Staged for the next commit' : 'Not staged'} (${index + 1})`}
+          onClick={() => pick(one)}>
+          {one === 'all' ? 'All' : SCOPE_WORDS[one]} <span>{scopeCounts[one] ?? '·'}</span>
+        </button>
+      ))}
+    </div>
+  ) : null;
+  const commit = scope === 'commit' ? answer?.commit ?? null : null;
+  const commitHead = scope === 'commit' && answer ? (
+    commit ? (
+      <div className="changes-commit" data-testid="changes-commit">
+        <div className="changes-commit-nav">
+          <button type="button" aria-label="Older commit ([)" title="Older commit ([)" disabled={!answer.more} onClick={() => setBack((steps) => steps + 1)}>‹</button>
+          <span>{back === 0 ? 'Last commit' : `HEAD~${back}`}</span>
+          <button type="button" aria-label="Newer commit (])" title="Newer commit (])" disabled={back === 0} onClick={() => setBack((steps) => Math.max(0, steps - 1))}>›</button>
+        </div>
+        <div className="changes-commit-subject" data-testid="changes-commit-subject">{commit.subject}</div>
+        <div className="changes-commit-meta"><code>{commit.short}</code><span>{commit.author} · {when(commit.date)}</span></div>
       </div>
-    );
-  }
+    ) : <p className="rail-empty">No commit has touched this folder yet.</p>
+  ) : null;
 
   const summary = [
     counts.modified ? `${counts.modified} changed` : '',
     counts.new ? `${counts.new} new` : '',
     counts.deleted ? `${counts.deleted} deleted` : '',
   ].filter(Boolean).join(' · ');
+  const loading = scope !== 'all' && answer === null;
+  const empty = loading ? 'Reading git…'
+    : scope === 'staged' ? (narrowedTo !== null ? `Nothing staged in ${focusName}.` : 'Nothing is staged.')
+      : scope === 'unstaged' ? (narrowedTo !== null ? `Nothing unstaged in ${focusName}.` : 'Nothing is unstaged.')
+        : scope === 'commit' ? (commit ? `That commit changed nothing${narrowedTo !== null ? ` in ${focusName}` : ' here'}.` : '')
+          : narrowedTo !== null && current.files.length > 0 ? `Nothing has changed in ${focusName}.` : 'Nothing has changed since the last commit.';
   return (
-    <div className="changes-page" data-testid="changes-page">
+    <div className="changes-page" data-testid="changes-page" data-scope={scope} onKeyDown={onKeyDown} ref={page}>
       {scopeLine}
-      <p className="changes-summary" data-testid="changes-summary">{summary}</p>
-      <div className="changes-body" ref={body}>
-        <Level nodes={tree} depth={0} active={active || null} folded={folded} onFold={onFold} onOpen={onOpen} onMenu={onMenu} />
-      </div>
+      {axis}
+      {sub}
+      {commitHead}
+      {tree.length === 0 ? (
+        empty ? <p className="rail-empty" data-testid="changes-empty">{empty}</p> : null
+      ) : (
+        <>
+          <p className="changes-summary" data-testid="changes-summary">{summary}</p>
+          <div className="changes-body" ref={body}>
+            <Level nodes={tree} depth={0} active={active || null} folded={folded} facts={facts} onFold={onFold} onOpen={onOpen} onMenu={onMenu} />
+          </div>
+        </>
+      )}
     </div>
   );
 }

@@ -91,6 +91,10 @@ export const WORKSPACE_CHANNELS = {
   notePassage: 'noto:v1:workspace:note-passage',
   /** The newest commits that changed anything under a folder. See `WorkspaceFolderHistoryReplyV1`. */
   folderHistory: 'noto:v1:workspace:folder-history',
+  /** What changed in the open folder at one scope. See `WorkspaceGitScopeReplyV1`. */
+  gitScope: 'noto:v1:workspace:git-scope',
+  /** One note's two texts at one scope. See `WorkspaceGitScopeDiffReplyV1`. */
+  gitScopeDiff: 'noto:v1:workspace:git-scope-diff',
   /** Push: after a move, the links that named the old place were written again. See `WorkspaceLinksFollowedV1`. */
   linksFollowed: 'noto:v1:workspace:links-followed',
   /** Take back the links written after the last move. See `WorkspaceUndoLinksReplyV1`. */
@@ -1061,6 +1065,72 @@ export interface FolderCommitV1 {
   readonly files: number;
 }
 
+/**
+ * Which comparison a list of changes answers: the last commit against the
+ * files now (`all`), against the index (`staged`), the index against the
+ * files now (`unstaged`), or a commit against its first parent (`commit`).
+ */
+export type WorkspaceGitScopeV1 = 'all' | 'staged' | 'unstaged' | 'commit';
+export const GIT_SCOPES: readonly WorkspaceGitScopeV1[] = ['all', 'staged', 'unstaged', 'commit'];
+
+export interface WorkspaceGitScopeRequestV1 extends WorkspaceRequestV1 {
+  readonly scope: WorkspaceGitScopeV1;
+  /** For `commit`: how many commits before the newest one that touched the folder. 0 otherwise. */
+  readonly back: number;
+}
+
+export interface WorkspaceGitScopeFileV1 {
+  /** Absolute, under the folder's real location, as the marks' paths are. */
+  readonly path: string;
+  readonly change: WorkspaceGitChangeV1;
+  /** Something of it is staged; for `all`, with `unstaged`, it is part staged and part not. */
+  readonly staged: boolean;
+  readonly unstaged: boolean;
+  /** Lines added and removed at this scope; null when git does not count them (a binary file). */
+  readonly added: number | null;
+  readonly removed: number | null;
+}
+
+export interface WorkspaceGitScopeCommitV1 {
+  readonly hash: string;
+  readonly short: string;
+  readonly subject: string;
+  readonly author: string;
+  /** ISO 8601, as the author's clock had it. */
+  readonly date: string;
+  /** The first parent; null for a first commit. */
+  readonly parent: string | null;
+}
+
+export interface WorkspaceGitScopeReplyV1 {
+  readonly version: typeof NOTO_WORKSPACE_VERSION;
+  readonly state: 'ok' | 'not-git' | 'slow' | 'unavailable';
+  readonly scope: WorkspaceGitScopeV1;
+  readonly back: number;
+  readonly files: readonly WorkspaceGitScopeFileV1[];
+  /** For `commit`: the commit listed, or null when there is none that far back. */
+  readonly commit: WorkspaceGitScopeCommitV1 | null;
+  /** For `commit`: an older commit touched the folder too. */
+  readonly more: boolean;
+  /** More files changed than are listed. */
+  readonly truncated: boolean;
+}
+
+export interface WorkspaceGitScopeDiffRequestV1 extends WorkspaceGitScopeRequestV1 {
+  readonly path: string;
+}
+
+export interface WorkspaceGitScopeDiffReplyV1 {
+  readonly version: typeof NOTO_WORKSPACE_VERSION;
+  /** False when the note is not among the scope's changes, or git could not be read. */
+  readonly found: boolean;
+  /** Null for the side the file does not exist on, or one too big to show. */
+  readonly before: string | null;
+  readonly after: string | null;
+  readonly beforeLabel: string;
+  readonly afterLabel: string;
+}
+
 export interface WorkspaceFolderHistoryReplyV1 {
   readonly version: typeof NOTO_WORKSPACE_VERSION;
   readonly state: 'ok' | 'not-git' | 'slow' | 'unavailable' | 'outside';
@@ -1629,6 +1699,8 @@ export interface NotoWorkspaceApiV1 {
   noteHistory(request: WorkspaceNoteHistoryRequestV1): Promise<WorkspaceResultV1<WorkspaceNoteHistoryReplyV1>>;
   notePassage(request: WorkspaceNotePassageRequestV1): Promise<WorkspaceResultV1<WorkspaceNotePassageReplyV1>>;
   folderHistory(request: WorkspaceFolderRequestV1): Promise<WorkspaceResultV1<WorkspaceFolderHistoryReplyV1>>;
+  gitScope(request: WorkspaceGitScopeRequestV1): Promise<WorkspaceResultV1<WorkspaceGitScopeReplyV1>>;
+  gitScopeDiff(request: WorkspaceGitScopeDiffRequestV1): Promise<WorkspaceResultV1<WorkspaceGitScopeDiffReplyV1>>;
   /** One note's text at one of its own commits. */
   noteVersion(request: WorkspaceNoteVersionRequestV1): Promise<WorkspaceResultV1<WorkspaceNoteVersionReplyV1>>;
   notePreview(request: WorkspaceNotePreviewRequestV1): Promise<WorkspaceResultV1<WorkspaceNotePreviewReplyV1>>;

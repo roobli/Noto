@@ -16,6 +16,7 @@ import { copyThroughSelection } from '../editor/noto/clipboard';
 import type {
   WorkspaceNoteHistoryReplyV1, WorkspaceMemoryAskReplyV1, WorkspaceNoteMemoryReplyV1, WorkspaceNotePassageReplyV1, WorkspaceReviewActionV1, WorkspaceReviewReplyV1,
   WorkspaceFolderHistoryReplyV1, WorkspaceFolderMemoryReplyV1,
+  WorkspaceGitScopeV1, WorkspaceGitScopeReplyV1, WorkspaceGitScopeDiffReplyV1,
 } from '../../shared/workspace/v1/contracts';
 
 export type Disposer = () => void;
@@ -62,7 +63,22 @@ export interface GitService {
    * disk, each with the notes it changed there. Null when main could not be asked.
    */
   folder(path: string): Promise<FolderHistory | null>;
+  /**
+   * What changed in the open folder at one scope: uncommitted (`all`), the
+   * staged or unstaged part of it, or a commit `back` commits before the
+   * newest that touched the folder. Null when main could not be asked.
+   */
+  scope(scope: GitScope, back: number): Promise<GitScopeAnswer | null>;
+  /** One listed note's two texts at a scope, and what to call each. Null when main could not be asked. */
+  scopeTexts(path: string, scope: GitScope, back: number): Promise<GitScopeTexts | null>;
 }
+
+/** A git comparison: see `WorkspaceGitScopeV1`. */
+export type GitScope = WorkspaceGitScopeV1;
+/** What changed at a scope: see `WorkspaceGitScopeReplyV1`. */
+export type GitScopeAnswer = Omit<WorkspaceGitScopeReplyV1, 'version'>;
+/** A note's two texts at a scope: see `WorkspaceGitScopeDiffReplyV1`. */
+export type GitScopeTexts = Omit<WorkspaceGitScopeDiffReplyV1, 'version'>;
 
 /** A folder's newest commits: see `WorkspaceFolderHistoryReplyV1`. */
 export type FolderHistory = Omit<WorkspaceFolderHistoryReplyV1, 'version'>;
@@ -354,6 +370,8 @@ export interface DiffAction {
   readonly title?: string;
   /** Why it cannot run now. The button is shown disabled with this as its tooltip. */
   readonly unavailable?: string;
+  /** Drawn as chosen: one of a set of buttons that pick a view, the one in front. */
+  readonly pressed?: boolean;
   run(): void;
 }
 
@@ -615,6 +633,8 @@ export class ShellState {
     version: async () => null,
     passage: async () => null,
     folder: async () => null,
+    scope: async () => null,
+    scopeTexts: async () => null,
   };
   private editorAccess: { text(): string | null; replace(text: string): boolean } = {
     text: () => null,
@@ -656,6 +676,8 @@ export class ShellState {
     version: (path, commit, at) => this.reader.version(path, commit, at),
     passage: (path, text) => this.reader.passage(path, text),
     folder: (path) => this.reader.folder(path),
+    scope: (scope, back) => this.reader.scope(scope, back),
+    scopeTexts: (path, scope, back) => this.reader.scopeTexts(path, scope, back),
   };
 
   readonly vault: VaultService = {

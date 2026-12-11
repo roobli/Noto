@@ -14,6 +14,8 @@ import {
   type WorkspaceResultV1,
   type WorkspaceTabRequestV1,
   type WorkspaceFolderRequestV1,
+  type WorkspaceGitScopeRequestV1,
+  type WorkspaceGitScopeDiffRequestV1,
   type WorkspaceReviewRequestV1,
   type WorkspaceAgentRequestV1,
   type WorkspaceMemoryAskRequestV1,
@@ -39,6 +41,8 @@ import {
   isWorkspaceRequestV1,
   isWorkspaceTabRequestV1,
   isWorkspaceFolderRequestV1,
+  isWorkspaceGitScopeDiffRequestV1,
+  isWorkspaceGitScopeRequestV1,
   isWorkspaceReviewRequestV1,
   isWorkspaceAgentRequestV1,
   isWorkspaceMemoryAskRequestV1,
@@ -172,6 +176,11 @@ export function registerWorkspaceHandlers(deps: {
   // a commit and path from that note's own history.
   register(WORKSPACE_CHANNELS.undoLinks, isWorkspaceUndoLinksRequestV1,
     (request: WorkspaceUndoLinksRequestV1) => deps.session.undoLinks(request.pass));
+  register(WORKSPACE_CHANNELS.gitScope, isWorkspaceGitScopeRequestV1,
+    (request: WorkspaceGitScopeRequestV1) => deps.session.gitScope(request.scope, request.back));
+  register(WORKSPACE_CHANNELS.gitScopeDiff, isWorkspaceGitScopeDiffRequestV1,
+    (request: WorkspaceGitScopeDiffRequestV1) => deps.session.gitScopeDiff(request.path, request.scope, request.back));
+
   register(WORKSPACE_CHANNELS.folderHistory, isWorkspaceFolderRequestV1,
     (request: WorkspaceFolderRequestV1) => deps.session.folderHistory(request.path));
   register(WORKSPACE_CHANNELS.folderMemory, isWorkspaceFolderRequestV1,

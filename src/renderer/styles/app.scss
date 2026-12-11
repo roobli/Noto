@@ -616,6 +616,122 @@ button:disabled { color: var(--muted); opacity: 0.7; }
   &.is-whole { background: none; border: 1px dashed var(--line-strong); color: var(--muted); }
 }
 
+/* Changes: what is not committed, or what a commit did. Two questions, two controls. */
+.changes-axis {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px;
+  margin: 0 8px 8px;
+  padding: 2px;
+  border-radius: 7px;
+  background: var(--surface-active);
+
+  button {
+    min-width: 0;
+    border: 0;
+    border-radius: 5px;
+    background: none;
+    padding: 3px 6px;
+    color: var(--muted);
+    font: 400 12px/1.4 tokens.$ui;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background-color var(--motion-micro), color var(--motion-micro);
+  }
+
+  button[aria-pressed='true'] {
+    background: var(--paper);
+    color: var(--ink-strong);
+    font-weight: 500;
+    box-shadow: 0 1px 2px color-mix(in srgb, var(--shadow) 14%, transparent);
+  }
+}
+
+.changes-sub {
+  display: flex;
+  gap: 14px;
+  margin: 0 10px 8px;
+
+  button {
+    border: 0;
+    border-bottom: 1.5px solid transparent;
+    background: none;
+    padding: 1px 0 3px;
+    color: var(--muted);
+    font: 400 12px/1.4 tokens.$ui;
+    cursor: pointer;
+  }
+
+  button span { font: 400 11px tokens.$mono; }
+  button[aria-pressed='true'] { border-bottom-color: var(--accent); color: var(--ink-strong); }
+}
+
+.changes-commit {
+  margin: 0 8px 8px;
+  padding: 7px 9px;
+  border: 1px solid var(--hairline);
+  border-radius: 7px;
+  background: var(--paper);
+  font: 400 12px/1.45 tokens.$ui;
+}
+
+.changes-commit-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 3px;
+  color: var(--muted);
+  font-size: 11px;
+
+  button {
+    width: 22px;
+    height: 20px;
+    border: 1px solid var(--hairline);
+    border-radius: 5px;
+    background: var(--paper);
+    color: var(--ink);
+    line-height: 1;
+    cursor: pointer;
+  }
+
+  button:disabled { opacity: 0.35; cursor: default; }
+}
+
+.changes-commit-subject { color: var(--ink-strong); font-weight: 500; overflow-wrap: anywhere; }
+
+.changes-commit-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 11px;
+
+  code { font: 400 11px tokens.$mono; }
+}
+
+.changes-stat {
+  flex: 0 0 auto;
+  margin-left: auto;
+  padding-left: 6px;
+  color: var(--muted);
+  font: 400 11px tokens.$mono;
+  white-space: nowrap;
+
+  .is-added { color: var(--success); }
+  .is-removed { color: var(--danger); margin-left: 4px; }
+}
+
+/* Part staged, part not: the changed mark, half filled. */
+.changes-half-mark {
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  margin: 0 4px 0 6px;
+  border: 1.5px solid var(--git-changed);
+  border-radius: 50%;
+  background: linear-gradient(90deg, var(--git-changed) 50%, transparent 50%);
+}
+
 .changes-summary {
   margin: 2px 0 6px;
   color: var(--muted);
@@ -6300,6 +6416,7 @@ strong.is-gone { color: var(--muted); font-weight: inherit; text-decoration: lin
   &:hover:not(:disabled) { background: var(--raised); }
   &:disabled { color: var(--muted); cursor: default; opacity: 0.6; }
   &:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+  &.is-pressed { background: var(--surface-active); border-color: var(--line-strong); color: var(--ink-strong); }
 }
 
 /* Related and Activity: notes worth having in mind, each with why. */

@@ -23,6 +23,7 @@ import {
   MAX_GIT_BLOCKS,
   MAX_GIT_BLOCK_TEXT,
   GIT_CHANGES,
+  GIT_SCOPES,
   MAX_GIT_MARKS,
   type WorkspaceExportReplyV1,
   type WorkspaceExportRequestV1,
@@ -52,6 +53,11 @@ import {
   WorkspaceNoteMemoryReplyV1,
   WorkspaceFolderMemoryReplyV1,
   WorkspaceFolderHistoryReplyV1,
+  WorkspaceGitChangeV1,
+  WorkspaceGitScopeDiffReplyV1,
+  WorkspaceGitScopeDiffRequestV1,
+  WorkspaceGitScopeReplyV1,
+  WorkspaceGitScopeRequestV1,
   WorkspaceShowFolderInfoEventV1,
   WorkspaceFocusFolderEventV1,
   WorkspaceLinksFollowedV1,
@@ -772,6 +778,65 @@ export function isWorkspaceFolderHistoryReplyV1(value: unknown): value is Worksp
       && Array.isArray(commit.notes) && commit.notes.length <= 8 && commit.notes.every(notePath)
       && whole(commit.files) && (commit.files as number) >= commit.notes.length);
 }
+
+const GIT_SCOPE_STATES = new Set(['ok', 'not-git', 'slow', 'unavailable']);
+const GIT_SCOPE_FILES_MAX = 2_000;
+const GIT_SCOPE_TEXT_MAX = 2 * 1024 * 1024;
+
+function isScopeFields(value: Record<string, unknown>): boolean {
+  return typeof value.scope === 'string' && (GIT_SCOPES as readonly string[]).includes(value.scope)
+    && whole(value.back) && (value.back as number) <= 10_000;
+}
+
+export function isWorkspaceGitScopeRequestV1(value: unknown): value is WorkspaceGitScopeRequestV1 {
+  return record(value) && exact(value, ['version', 'requestId', 'scope', 'back'])
+    && value.version === 1 && typeof value.requestId === 'string' && requestId.test(value.requestId)
+    && isScopeFields(value);
+}
+
+export function isWorkspaceGitScopeDiffRequestV1(value: unknown): value is WorkspaceGitScopeDiffRequestV1 {
+  return record(value) && exact(value, ['version', 'requestId', 'scope', 'back', 'path'])
+    && value.version === 1 && typeof value.requestId === 'string' && requestId.test(value.requestId)
+    && isScopeFields(value)
+    && typeof value.path === 'string' && value.path.length > 0 && value.path.length <= 4096;
+}
+
+const nullableCount = (value: unknown) => value === null || whole(value);
+
+export function isWorkspaceGitScopeReplyV1(value: unknown): value is WorkspaceGitScopeReplyV1 {
+  return record(value) && exact(value, ['version', 'state', 'scope', 'back', 'files', 'commit', 'more', 'truncated'])
+    && value.version === 1 && typeof value.state === 'string' && GIT_SCOPE_STATES.has(value.state)
+    && isScopeFields(value) && typeof value.more === 'boolean' && typeof value.truncated === 'boolean'
+    && Array.isArray(value.files) && value.files.length <= GIT_SCOPE_FILES_MAX
+    && value.files.every((file) => record(file)
+      && exact(file, ['path', 'change', 'staged', 'unstaged', 'added', 'removed'])
+      && typeof file.path === 'string' && file.path.length > 0 && file.path.length <= 4096
+      && GIT_CHANGES.includes(file.change as WorkspaceGitChangeV1)
+      && typeof file.staged === 'boolean' && typeof file.unstaged === 'boolean'
+      && nullableCount(file.added) && nullableCount(file.removed))
+    && (value.commit === null || (record(value.commit)
+      && exact(value.commit, ['hash', 'short', 'subject', 'author', 'date', 'parent'])
+      && typeof value.commit.hash === 'string' && /^[0-9a-f]{40,64}$/.test(value.commit.hash)
+      && text(value.commit.short, 64) && text(value.commit.subject, 1000) && text(value.commit.author, 200)
+      && text(value.commit.date, 64)
+      && (value.commit.parent === null || (typeof value.commit.parent === 'string' && /^[0-9a-f]{40,64}$/.test(value.commit.parent)))));
+}
+
+export const isWorkspaceGitScopeResultV1 = (
+  value: unknown, id: string,
+): value is WorkspaceResultV1<WorkspaceGitScopeReplyV1> => isResult(value, id, isWorkspaceGitScopeReplyV1);
+
+export function isWorkspaceGitScopeDiffReplyV1(value: unknown): value is WorkspaceGitScopeDiffReplyV1 {
+  const side = (candidate: unknown) => candidate === null || (typeof candidate === 'string' && candidate.length <= GIT_SCOPE_TEXT_MAX);
+  return record(value) && exact(value, ['version', 'found', 'before', 'after', 'beforeLabel', 'afterLabel'])
+    && value.version === 1 && typeof value.found === 'boolean' && side(value.before) && side(value.after)
+    && typeof value.beforeLabel === 'string' && value.beforeLabel.length <= 80
+    && typeof value.afterLabel === 'string' && value.afterLabel.length <= 80;
+}
+
+export const isWorkspaceGitScopeDiffResultV1 = (
+  value: unknown, id: string,
+): value is WorkspaceResultV1<WorkspaceGitScopeDiffReplyV1> => isResult(value, id, isWorkspaceGitScopeDiffReplyV1);
 
 export const isWorkspaceFolderHistoryResultV1 = (
   value: unknown, id: string,

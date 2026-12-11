@@ -125,6 +125,8 @@ export interface DiffBarAction {
   readonly title?: string;
   /** Why it cannot run now; shown disabled, with this as its tooltip. */
   readonly unavailable?: string;
+  /** The chosen one of a set that picks a view. */
+  readonly pressed?: boolean;
   readonly run: () => void;
 }
 
@@ -355,7 +357,8 @@ export function UnsavedDiff({ fileName, saved, current, layout, onLayout, onClos
       {versions?.actions && versions.actions.length > 0 && (
         <div className="diff-actions" role="toolbar" aria-label="Version">
           {versions.actions.map((action) => (
-            <button key={action.id} type="button" className="diff-action" data-testid={`version-diff-${action.id}`}
+            <button key={action.id} type="button" className={action.pressed ? 'diff-action is-pressed' : 'diff-action'}
+              data-testid={`version-diff-${action.id}`} aria-pressed={action.pressed === undefined ? undefined : action.pressed}
               disabled={Boolean(action.unavailable)} title={action.unavailable ?? action.title} onClick={action.run}>
               {action.label}
             </button>

@@ -34,6 +34,9 @@ import {
   type WorkspaceNoteHistoryReplyV1,
   type WorkspaceNotePassageReplyV1,
   type WorkspaceFolderHistoryReplyV1,
+  type WorkspaceGitScopeDiffReplyV1,
+  type WorkspaceGitScopeReplyV1,
+  type WorkspaceGitScopeV1,
   type WorkspaceFolderMemoryReplyV1,
   type WorkspaceUndoLinksReplyV1,
   type WorkspaceNoteMemoryReplyV1,
@@ -97,6 +100,7 @@ import {
 } from '../../shared/workspace/v1/entry-names';
 import { buildFileIndex } from './file-index';
 import { GitMarks, defaultGitRunner, findGit } from './git-marks';
+import { GitScopeReader } from './git-scope';
 import { NoteHistoryReader, systemBatchGit } from './git-history';
 import { MemoryHost, insideFolder, type MemoryWorker, type ReviewRequest } from './memory-host';
 import { applyRelink, linksInto, planRelink, undoRelink, type RelinkNote, type RelinkSources } from './relink-moves';
@@ -212,6 +216,11 @@ export class WorkspaceSession {
   /** A Stop Keeping Memory sheet is open: a second press does not stack another. */
   private turningOff = false;
   /** One reader for the window, so a note's history is walked once until HEAD moves. */
+  /** What changed at each git scope, for Changes. */
+  private readonly scopes = new GitScopeReader(
+    defaultGitRunner,
+    (relativePath) => isEditableFile(relativePath) || (this.codeViewer() && isViewableCodeFile(relativePath)),
+  );
   private readonly history = new NoteHistoryReader(
     defaultGitRunner,
     async () => { const binary = await findGit(); return binary === null ? null : systemBatchGit(binary); },
@@ -2191,6 +2200,28 @@ export class WorkspaceSession {
       return { version: NOTO_WORKSPACE_VERSION, state: real === null ? 'outside' : 'unavailable', memory: null };
     }
     return this.memory.about(real);
+  }
+
+  /** What changed in the open folder at one scope; see `git-scope.ts`. */
+  async gitScope(scope: WorkspaceGitScopeV1, back: number): Promise<WorkspaceGitScopeReplyV1> {
+    const root = this.folderRoot;
+    if (root === null) {
+      return { version: NOTO_WORKSPACE_VERSION, state: 'not-git', scope, back, files: [], commit: null, more: false, truncated: false };
+    }
+    const started = Date.now();
+    const reply = await this.scopes.files(root, scope, back);
+    this.logger.log('git_scope', { scope, back, outcome: reply.state, files: reply.files.length, ms: Date.now() - started });
+    return reply;
+  }
+
+  /** A note's two texts at one scope; only a note the scope lists under the open folder is read. */
+  async gitScopeDiff(target: string, scope: WorkspaceGitScopeV1, back: number): Promise<WorkspaceGitScopeDiffReplyV1> {
+    const none: WorkspaceGitScopeDiffReplyV1 = { version: NOTO_WORKSPACE_VERSION, found: false, before: null, after: null, beforeLabel: '', afterLabel: '' };
+    const root = this.folderRoot;
+    if (root === null) return none;
+    // A deleted note has no real path to resolve; its folder does.
+    const real = await realpath(path.dirname(path.resolve(target))).then((folder) => path.join(folder, path.basename(target))).catch(() => null);
+    return real === null ? none : this.scopes.texts(root, real, scope, back);
   }
 
   /** The newest commits under a folder; see `git-history.ts`. */
