@@ -258,6 +258,9 @@ export function coerceSettings(value: unknown): NotoSettingsV1 {
     reloadExternalChanges: typeof value.reloadExternalChanges === 'boolean'
       ? value.reloadExternalChanges
       : DEFAULT_SETTINGS.reloadExternalChanges,
+    closeRemovedNotes: typeof value.closeRemovedNotes === 'boolean'
+      ? value.closeRemovedNotes
+      : DEFAULT_SETTINGS.closeRemovedNotes,
     imageDestination: IMAGE_DESTINATIONS.includes(value.imageDestination as ImageDestinationV1)
       ? value.imageDestination as ImageDestinationV1
       : DEFAULT_SETTINGS.imageDestination,
@@ -411,6 +414,7 @@ export function isSettingsReplyV1(value: unknown): value is SettingsReplyV1 {
     && typeof settings.autoSave === 'boolean'
     && typeof settings.imageEscapeUrl === 'boolean'
     && typeof settings.reloadExternalChanges === 'boolean'
+    && typeof settings.closeRemovedNotes === 'boolean'
     && typeof settings.alwaysOnTop === 'boolean'
     && IMAGE_DESTINATIONS.includes(settings.imageDestination as ImageDestinationV1)
     && isImageFolder(settings.imageCustomFolder)

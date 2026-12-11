@@ -474,6 +474,12 @@ export interface NotoSettingsV1 {
    * never losing what the reader wrote is not a preference.
    */
   readonly reloadExternalChanges: boolean;
+  /**
+   * Close a note with no unsaved changes when its file is deleted on disk,
+   * with Undo in the status line. A note with unsaved changes always stays
+   * open and asks, whatever this says.
+   */
+  readonly closeRemovedNotes: boolean;
   /** Where a pasted or dropped picture is written. See `IMAGE_DESTINATIONS`. */
   readonly imageDestination: ImageDestinationV1;
   /** The folder `custom` uses, relative to the note when it is not absolute. */
@@ -589,6 +595,7 @@ export const DEFAULT_SETTINGS: NotoSettingsV1 = Object.freeze({
   // its pictures move together.
   alwaysOnTop: false,
   reloadExternalChanges: true,
+  closeRemovedNotes: false,
   imageDestination: 'assets',
   imageCustomFolder: './images',
   imageEscapeUrl: true,

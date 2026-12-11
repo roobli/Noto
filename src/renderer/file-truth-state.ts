@@ -38,10 +38,12 @@ export function actionableFileTruthMessage(value: unknown, fallback: string): st
   return sanitized || fallback;
 }
 
+export type FileTruthAction = 'retry-save' | 'retry-recovery' | 'save-copy' | 'reload' | 'restore' | 'discard';
+
 export function fileTruthActions(state: FileTruthUiState, editorDirty: boolean,
   recoveryBarrier = ['Recovery needed', 'Recovery failed', 'Cleanup failed'].includes(state)):
-  readonly ('retry-save' | 'retry-recovery' | 'save-copy' | 'reload')[] {
-  const actions: Array<'retry-save' | 'retry-recovery' | 'save-copy' | 'reload'> = [];
+  readonly FileTruthAction[] {
+  const actions: FileTruthAction[] = [];
   if (recoveryBarrier) {
     actions.push('retry-recovery');
     if (editorDirty) actions.push('save-copy');
@@ -60,6 +62,10 @@ export function fileTruthActions(state: FileTruthUiState, editorDirty: boolean,
     // reloaded silently still needs a way to take the new version.
     actions.push('reload');
     if (editorDirty) actions.push('save-copy');
+  } else if (state === 'File removed') {
+    // Written back where it was, written somewhere else, or let go. Keep
+    // editing stays as for every alert, and is the way to decide later.
+    actions.push('restore', 'save-copy', 'discard');
   }
   return actions;
 }

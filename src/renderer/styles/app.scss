@@ -2353,6 +2353,11 @@ section.plugin-group > .plugin-market-row.is-set-aside {
 .file-truth-alert p { margin: 6px 0 0; max-width: 78ch; overflow-wrap: anywhere; }
 .file-truth-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .file-truth-actions button { min-height: 32px; }
+/* Letting go of a note is set apart at the end, in the danger ink. */
+.file-truth-actions .is-primary { background: var(--accent); color: var(--paper); border-color: transparent; }
+.file-truth-actions .is-discard { margin-left: auto; color: var(--danger); }
+/* The note's name while its file is gone from disk. */
+strong.is-gone { color: var(--muted); font-weight: inherit; text-decoration: line-through; text-decoration-thickness: 1px; }
 .alert-recovery-failed, .alert-cleanup-failed, .alert-save-failed { border-left-color: var(--danger); }
 
 /* Status line

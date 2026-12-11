@@ -196,4 +196,45 @@ test.describe('following the file when it changes underneath', () => {
       await app.close();
     }
   });
+
+  test('Restore writes a deleted note back where it was', async () => {
+    const { app, page, file } = await launch('removed-restore');
+    try {
+      await expect(page.locator('.ProseMirror')).toContainText('The body as it was.');
+      await rm(file);
+      await expect(page.getByTestId('file-truth-alert')).toContainText('File removed', { timeout: 20_000 });
+      // The name says it too, struck through, until the file is back.
+      await expect(page.locator('strong.is-gone')).toHaveText('note.md');
+      await page.getByTestId('restore-removed').click();
+      await expect.poll(() => readFile(file, 'utf8').catch(() => null), { timeout: 20_000 }).toBe(NOTE);
+      await expect(page.getByTestId('file-truth-alert')).toHaveCount(0);
+      await expect(page.locator('strong.is-gone')).toHaveCount(0);
+    } finally {
+      await app.close();
+    }
+  });
+
+  test('Discard lets a deleted note go, and Undo writes it back with its unsaved words', async () => {
+    const { app, page, file } = await launch('removed-discard');
+    try {
+      await placeCaret(page, page.locator('.ProseMirror > p').first());
+      await page.keyboard.press(process.platform === 'darwin' ? 'Meta+ArrowRight' : 'End');
+      await page.keyboard.type(' Unsaved.');
+      await rm(file);
+      await expect(page.getByTestId('file-truth-alert')).toContainText('File removed', { timeout: 20_000 });
+      await page.getByTestId('discard-removed').click();
+      // Gone at once, with no question asked and nothing written.
+      await expect(page.getByTestId('noto-editor')).toHaveCount(0);
+      await expect.poll(() => readFile(file, 'utf8').catch(() => null)).toBe(null);
+      const undo = page.locator('[data-testid="status-notice-action"]:visible');
+      await expect(undo).toHaveText('Undo');
+      await undo.click();
+      // Back where it was, as it was, unsaved words included.
+      await expect.poll(() => readFile(file, 'utf8').catch(() => null), { timeout: 20_000 })
+        .toBe(NOTE.replace('The body as it was.', 'The body as it was. Unsaved.'));
+      await expect(page.locator('.ProseMirror')).toContainText('The body as it was. Unsaved.');
+    } finally {
+      await app.close();
+    }
+  });
 });

@@ -1193,6 +1193,13 @@ export function Settings({
                   testId="setting-reload-external"
                 />
                 <Switch
+                  label="Close a note deleted on disk"
+                  hint="When another program deletes the file of a note with nothing unsaved, its tab closes, with Undo in the status line. A note with unsaved changes stays open and asks."
+                  checked={settings.closeRemovedNotes}
+                  onChange={(value) => onChange({ closeRemovedNotes: value })}
+                  testId="setting-close-removed"
+                />
+                <Switch
                   label="Code viewer"
                   hint="Open non-Markdown text and code files as a read-only highlighted pane. The original file is never modified."
                   checked={settings.codeViewer}

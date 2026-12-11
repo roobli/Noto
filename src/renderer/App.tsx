@@ -192,7 +192,7 @@ const durableRecoveryAttention =
  */
 const externalStateMessages: Partial<Record<UiState, string>> = {
   'Changed on disk': 'Another program wrote this file. Your unsaved changes are still here, and reloading replaces them with what is on disk.',
-  'File removed': 'This file is no longer on disk. What is on screen is the only copy, and saving writes it back.',
+  'File removed': 'This file is no longer on disk. What is on screen is the only copy.',
 };
 
 /** Where the rail stops being a column and lies over the document instead. */
@@ -718,6 +718,8 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
   }, []);
   useEffect(() => () => { if (saveToastTimerRef.current !== null) clearTimeout(saveToastTimerRef.current); }, []);
   const [noticeAction, setNoticeAction] = useState<{ label: string; run: () => void } | null>(null);
+  /** The action is about the session, not the note in front (Undo of a discard closes that note). */
+  const noticeLastsRef = useRef(false);
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | null = null;
     const onNotice = (event: Event) => {
@@ -728,6 +730,7 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
       const action = typeof detail === 'object' && detail !== null ? (detail as { action?: { label: string; run: () => void } }).action : undefined;
       setNotice(message);
       setNoticeAction(action && typeof action.run === 'function' ? action : null);
+      noticeLastsRef.current = typeof detail === 'object' && detail !== null && (detail as { lasting?: unknown }).lasting === true;
       if (timer) clearTimeout(timer);
       timer = setTimeout(() => { setNotice(null); setNoticeAction(null); }, action ? 9000 : 2600);
     };
@@ -753,7 +756,7 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
   // another note, or Source Code Mode, is in front, the button would act on
   // a note the reader is not looking at.
   useEffect(() => {
-    setNoticeAction(null);
+    if (!noticeLastsRef.current) setNoticeAction(null);
   }, [activeId, sourceMode]);
   /**
    * Quick open, and whether it was opened by typing two brackets.
@@ -848,6 +851,44 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
       pendingSource: editor.pendingSourceMarkdown,
     });
   }, []);
+  /**
+   * Let go of a note whose file was deleted on disk: its tab closes and main
+   * keeps the text, as it would be written, for the rest of the session.
+   * Undo in the status line, or Reopen Closed File later, writes it back
+   * where it was and opens it. `closed` is the same, done on the reader's
+   * standing instruction for a note with nothing unsaved.
+   */
+  const discardRemovedRef = useRef<(documentId: string, why: 'discarded' | 'closed') => void>(() => {});
+  discardRemovedRef.current = (documentId, why) => {
+    const entry = docsRef.current.get(documentId);
+    const editor = editorsRef.current.get(documentId);
+    if (!entry || !editor || entry.state !== 'File removed') return;
+    const filePath = entry.opened.path;
+    const text = sourceModeText({
+      dirty: editor.isDirty,
+      fileText: entry.document.text,
+      reconstructed: editor.getMarkdown(),
+      hasFinalNewline: editor.envelope.hasFinalNewline,
+      pendingSource: editor.pendingSourceMarkdown,
+    });
+    const crlf = editor.envelope.lineEnding === 'crlf' ? text.replace(/\r?\n/g, '\r\n') : text;
+    const written = entry.document.envelope.bom === 'utf8' ? `\uFEFF${crlf}` : crlf;
+    const name = filePath.split(/[\\/]/).pop() ?? filePath;
+    void window.notoWorkspace.closeTab({ version: 1, requestId: rid('tab-discard'), path: filePath, keep: written })
+      .then((result) => {
+        if (!result.ok) {
+          setLocalMessage(`${name} could not be closed: ${result.error.message}`);
+          return;
+        }
+        window.dispatchEvent(new CustomEvent('noto:notice', {
+          detail: {
+            message: why === 'closed' ? `Closed ${name}: deleted on disk` : `Discarded ${name}`,
+            lasting: true,
+            action: { label: 'Undo', run: () => { void openPathRef.current(filePath); } },
+          },
+        }));
+      });
+  };
   /**
    * Two versions of the note in front, opened by a plugin (History, from the
    * info pane), in the same view as the unsaved changes. One view at a time:
@@ -1472,6 +1513,9 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
         }
         if (event.kind === 'missing') {
           next.set(event.documentId, { ...existing, state: 'File removed' });
+          if (!existing.dirty && settingsRef.current.closeRemovedNotes) {
+            queueMicrotask(() => discardRemovedRef.current(event.documentId, 'closed'));
+          }
           return next;
         }
         if (!existing.dirty && settingsRef.current.reloadExternalChanges) {
@@ -1878,7 +1922,7 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
    * (a note just left). Everything is read for that note, its editor and its
    * save token, so a save started as the reader moves on lands on its own note.
    */
-  const save = async (targetId?: string) => {
+  const save = async (targetId?: string, options?: { readonly force?: boolean }) => {
     // Captured with the editor: the reply may come back after the reader has
     // moved to another note, and must land on this one.
     const documentId = targetId ?? activeIdRef.current;
@@ -1902,7 +1946,9 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
       if (dirty && documentId) saveAgainRef.current = documentId;
       return;
     }
-    if (!dirty) return;
+    // Restore writes a note whose file was deleted even with nothing unsaved:
+    // the store recreates the path from what it accepted last.
+    if (!dirty && options?.force !== true) return;
     fileTruthBusyRef.current = true;
     let capture: ReturnType<NotoEditor['captureSaveTicket']>;
     let base: NotoDocumentWire;
@@ -3673,11 +3719,12 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
               title={`Show the unsaved changes to ${filename}`}
               aria-label={`${filename}, unsaved. Show the changes`}
               onClick={openUnsavedDiff}>
-              <strong>{filename}</strong>
+              <strong className={state === 'File removed' ? 'is-gone' : undefined}>{filename}</strong>
               <span className="unsaved-dot" data-testid="unsaved-dot" aria-hidden="true" />
             </button>
           ) : (
-            <strong title={opened?.path} aria-label={opened ? `${filename}. ${opened.path}` : filename}>{filename}</strong>
+            <strong title={opened?.path} className={state === 'File removed' ? 'is-gone' : undefined}
+              aria-label={opened ? `${filename}. ${opened.path}${state === 'File removed' ? ', deleted on disk' : ''}` : filename}>{filename}</strong>
           )}
         </div>
 
@@ -4216,6 +4263,9 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
             </p>
           )}
           <div className="file-truth-actions">
+            {actions.includes('restore') && (
+              <button type="button" className="is-primary" data-testid="restore-removed" disabled={pending} onClick={() => void save(undefined, { force: true })}>Restore</button>
+            )}
             {actions.includes('retry-recovery') && <button type="button" disabled={pending} onClick={() => void recover()}>Retry recovery</button>}
             {actions.includes('retry-save') && <button type="button" disabled={pending} onClick={() => void save()}>Retry save</button>}
             {actions.includes('reload') && (
@@ -4229,6 +4279,12 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
               onClick={() => { setAlertDismissed(true); editorRef.current?.focus(); }}>
               Keep editing
             </button>
+            {actions.includes('discard') && (
+              <button type="button" className="is-discard" data-testid="discard-removed" disabled={pending}
+                onClick={() => { const id = activeIdRef.current; if (id) discardRemovedRef.current(id, 'discarded'); }}>
+                Discard
+              </button>
+            )}
           </div>
           {outcome?.status === 'copy-saved' && <p>The original is unchanged. Your current edits are still unsaved.</p>}
         </section>

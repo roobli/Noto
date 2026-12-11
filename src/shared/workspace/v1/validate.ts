@@ -152,10 +152,15 @@ export function isWorkspaceOpenPathRequestV1(value: unknown): value is Workspace
 }
 
 /** Activate and close share a shape, so they share a validator. */
+/** The longest text a closed, deleted note may leave with main: far past any note, short of a memory problem. */
+const KEPT_TEXT_LIMIT = 64 * 1024 * 1024;
+
 export function isWorkspaceTabRequestV1(value: unknown): value is WorkspaceTabRequestV1 {
   return record(value)
     && (exact(value, ['version', 'requestId', 'path'])
-      || (exact(value, ['version', 'requestId', 'path', 'release']) && typeof value.release === 'boolean'))
+      || (exact(value, ['version', 'requestId', 'path', 'release']) && typeof value.release === 'boolean')
+      || (exact(value, ['version', 'requestId', 'path', 'keep']) && typeof value.keep === 'string'
+        && value.keep.length <= KEPT_TEXT_LIMIT))
     && value.version === 1 && typeof value.requestId === 'string' && requestId.test(value.requestId)
     && typeof value.path === 'string' && value.path.length > 0 && value.path.length <= 4096;
 }

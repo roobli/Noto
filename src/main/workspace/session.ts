@@ -192,6 +192,13 @@ export class WorkspaceSession {
 
   /** Paths closed in this session, most recent last. */
   private closed: string[] = [];
+  /**
+   * Notes closed after their file was deleted on disk, by path, with the text
+   * they had as it would be written. Kept for the session: Undo and Reopen
+   * Closed File write one back where it was and open it. Never written
+   * anywhere until then.
+   */
+  private discarded = new Map<string, string>();
 
   /** The vault's graph, read once per version of its file. */
   private readonly graphCache = new GraphCache();
@@ -361,6 +368,7 @@ export class WorkspaceSession {
   async openPath(filePath: string): Promise<WorkspaceSessionOpenV1> {
     // A path a person typed, as Quick Open takes one, may start at the home folder; a shell would have spelled it out.
     const resolved = path.resolve(/^~(?:[\\/]|$)/.test(filePath) ? path.join(homedir(), filePath.slice(1)) : filePath);
+    await this.putBackDiscarded(resolved);
     /*
      * Notes go through file-truth. Everything else the code viewer recognises
      * opens read-only, without a markdown parse and without a save token, so
@@ -535,6 +543,25 @@ export class WorkspaceSession {
   }
 
   /**
+   * Write a discarded note back where it was, when it is asked for again and
+   * nothing has taken its place: a file made there since is never replaced.
+   */
+  private async putBackDiscarded(resolved: string): Promise<void> {
+    const text = this.discarded.get(resolved);
+    if (text === undefined) return;
+    try {
+      await access(resolved);
+      this.discarded.delete(resolved);
+      return;
+    } catch {
+      // Still gone: written back below.
+    }
+    await mkdir(path.dirname(resolved), { recursive: true });
+    await writeFile(resolved, text, { encoding: 'utf8', flag: 'wx' });
+    this.discarded.delete(resolved);
+  }
+
+  /**
    * Open the file closed most recently that still exists, Typora's Reopen
    * Closed File. Null when there is none, which the menu says nothing about:
    * the item simply does nothing, as Typora's does.
@@ -543,6 +570,7 @@ export class WorkspaceSession {
     while (this.closed.length > 0) {
       const candidate = this.closed.pop()!;
       try {
+        await this.putBackDiscarded(candidate);
         await access(candidate);
       } catch {
         continue;
@@ -567,10 +595,11 @@ export class WorkspaceSession {
    * does and what the eye expects. Closing the last tab leaves the empty state
    * rather than quitting, so an accidental close is not destructive.
    */
-  close(filePath: string, options: { readonly remember?: boolean } = {}): void {
+  close(filePath: string, options: { readonly remember?: boolean; readonly keep?: string } = {}): void {
     const resolved = path.resolve(filePath);
     const document = this.documents.get(resolved);
     if (!document) return;
+    if (options.keep !== undefined) this.discarded.set(resolved, options.keep);
 
     const order = [...this.documents.keys()];
     const index = order.indexOf(resolved);

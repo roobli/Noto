@@ -213,6 +213,12 @@ export interface WorkspaceTabRequestV1 extends WorkspaceRequestV1 {
    * reader closed, so Reopen Closed File does not offer it.
    */
   readonly release?: boolean;
+  /**
+   * The note's text, as it would be written, when it is closed after its file
+   * was deleted on disk. Main keeps it for the rest of the session, and Undo
+   * or Reopen Closed File writes it back where it was before opening it.
+   */
+  readonly keep?: string;
 }
 
 export interface RecentFileV1 {
