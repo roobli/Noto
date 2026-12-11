@@ -25,6 +25,27 @@ How releases are made, and what each channel receives, is in
   file tree). The stage sits beside the list on wide sheets and inline
   inside the picked row on narrow sheets so it never covers scrolling
   rows.
+- **Collapsible sections and centred blocks written the GitHub way.** A
+  `<details>` or `<div align>` whose body is Markdown, with its tags in
+  HTML blocks of their own, now folds or centres on the page: the summary
+  opens and closes the section (which writes nothing), a search or a jump
+  into it opens it, and the right-click menu writes `open` when the file
+  should start it open. Exports carry the real `<details open>`. A
+  ```` ```math ```` fence is typeset, and a `<picture>` shows the source for
+  the window's theme.
+- **Changes at four scopes.** The Changes rail compares everything
+  uncommitted, the staged part, the unstaged part, or what a commit did,
+  with older and newer commits a key away (`1`-`4`, `[` `]`). Rows show the
+  lines added and removed, a note part staged and part not is half marked,
+  and pressing a row opens it with its diff, whose bar switches scope too.
+- **One focused folder, followed everywhere.** With the tree focused on a
+  folder, Changes and Quick Open look inside it and Collapse Other Folders
+  says what it shut there; Focused Folder or Whole Vault
+  (`Alt+Command+A`) widens the view in front and back.
+- **A note deleted on disk can be restored, saved elsewhere, or let go.**
+  Restore writes it back even with nothing unsaved, Discard closes it with
+  Undo, and Reopen Closed File brings it back later in the session. A new
+  setting closes a clean note deleted on disk by itself.
 
 ### Changed
 
@@ -45,6 +66,10 @@ How releases are made, and what each channel receives, is in
 - **Changes and the tree mark every file the tree shows.** A new or edited
   `.html`, code file or picture now carries its git mark and is listed in
   Changes, not only notes.
+- Source Code Mode keeps the caret on the same character, and the page at
+  the same height, going in and coming back; a caret scrolled out of sight
+  keeps the page instead.
+- Pressing a deleted note in Changes shows its diff instead of nothing.
 
 ### Fixed
 
@@ -65,6 +90,8 @@ How releases are made, and what each channel receives, is in
   still finishing opening, Quick Open could lose the keys to that note;
   Escape then went to the note, the sheet stayed, and pressing Quick Open
   again closed it instead of opening it.
+- A wiki link written inside inline code or a code block is shown as the
+  code it is, not muted down to its label.
 
 ## [0.1.2] - 2026-12-05
 
