@@ -59,6 +59,7 @@ import { TagBrowser, type TagBrowserView } from './TagBrowser';
 import { parseTagsFromMarkdown } from '../shared/tags/parse';
 import { WorkspaceRail, type RailView } from './WorkspaceRail';
 import { SourceMode } from './SourceMode';
+import type { ModeAnchor } from './source-anchor';
 import { TableDialog } from './TableDialog';
 import { ReloadConfirmDialog } from './ReloadConfirmDialog';
 import { LeaveUnsavedDialog, type LeaveChoice } from './LeaveUnsavedDialog';
@@ -384,6 +385,25 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
   sourceModeRef.current = sourceMode;
   /** Pushes the source view's pending text into the document, before a save. */
   const sourceFlushRef = useRef<(() => void) | null>(null);
+  /**
+   * The caret and the view carried across a switch of Source Code Mode, read
+   * on the side being left just before it goes: entering, from the rendered
+   * note; leaving, from the source text, whose field is gone by the time its
+   * unmount runs.
+   */
+  const sourceEnterAnchorRef = useRef<ModeAnchor | null>(null);
+  const sourceLeaveAnchorRef = useRef<ModeAnchor | null>(null);
+  const sourceAnchorReadRef = useRef<(() => ModeAnchor | null) | null>(null);
+  const registerSourceAnchor = useCallback((read: (() => ModeAnchor | null) | null) => { sourceAnchorReadRef.current = read; }, []);
+  /** Set when leaving Source Code Mode put the page back by anchor, for the reading place to yield to. */
+  const sourcePlacedRef = useRef(false);
+  const takeSourceLeaveAnchor = useCallback(() => {
+    const anchor = sourceLeaveAnchorRef.current;
+    sourceLeaveAnchorRef.current = null;
+    sourceEnterAnchorRef.current = null;
+    sourcePlacedRef.current = anchor !== null;
+    return anchor;
+  }, []);
   /** A note that should take the keys as soon as its editor is built: a new one just named. */
   const focusWhenReadyRef = useRef<string | null>(null);
   // Undo and Redo while Source Code Mode is open belong to its text.
@@ -1674,6 +1694,11 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
     editorsReady,
     paused: sourceMode || codeView !== null,
     jumping: () => pendingMatchRef.current !== null,
+    placedOnReturn: () => {
+      const placed = sourcePlacedRef.current;
+      sourcePlacedRef.current = false;
+      return placed;
+    },
   });
 
   /** The folders opened before, refreshed whenever one is. */
@@ -3252,7 +3277,15 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
         break;
       case 'source-code-mode':
         setQuickOutline({ open: false, initialQuery: '', fromQuickOpen: false });
-        if (editorRef.current) setSourceMode((current) => !current);
+        if (editorRef.current) {
+          const scroller = window.document.getElementById('document-canvas');
+          if (sourceModeRef.current) {
+            sourceLeaveAnchorRef.current = sourceAnchorReadRef.current?.() ?? null;
+          } else {
+            sourceEnterAnchorRef.current = scroller ? editorRef.current.caretAnchor(scroller) : null;
+          }
+          setSourceMode((current) => !current);
+        }
         break;
       case 'table-insert':
         // Typora asks how big first.
@@ -3846,6 +3879,9 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
                   editor={editorsRef.current.get(doc.document.documentId)!}
                   fileText={doc.document.text}
                   startBlock={activeBlock}
+                  start={sourceEnterAnchorRef.current}
+                  registerAnchor={registerSourceAnchor}
+                  takeLeaveAnchor={takeSourceLeaveAnchor}
                   registerFlush={(flush) => { sourceFlushRef.current = flush; }}
                   registerHistory={(step) => { sourceHistoryRef.current = step; }}
                   stale={sourceStaleRef}
@@ -4352,10 +4388,13 @@ function otherFieldFocused(): boolean {
 }
 
 /** The source view over one editor: reads its text once, settles block-wise or via source escape. */
-function SourceModeView({ editor, fileText, startBlock, registerFlush, registerHistory, stale }: {
+function SourceModeView({ editor, fileText, startBlock, start, registerAnchor, takeLeaveAnchor, registerFlush, registerHistory, stale }: {
   editor: NotoEditor;
   fileText: string;
   startBlock: number;
+  start: ModeAnchor | null;
+  registerAnchor: (read: (() => ModeAnchor | null) | null) => void;
+  takeLeaveAnchor: () => ModeAnchor | null;
   registerFlush: (flush: (() => void) | null) => void;
   registerHistory: (step: ((direction: 'undo' | 'redo') => boolean) | null) => void;
   /** True once a reload has replaced the note this view was opened on. */
@@ -4378,8 +4417,18 @@ function SourceModeView({ editor, fileText, startBlock, registerFlush, registerH
     <SourceMode
       initialText={initial}
       startBlock={Math.max(0, startBlock)}
+      start={start}
+      registerAnchor={registerAnchor}
       apply={(markdown) => !stale.current && editor.applySourceBuffer(markdown)}
-      onLeave={(block) => editor.focusBlock(block)}
+      onLeave={(block) => {
+        // The caret back on the character it was on and the page at the
+        // height it was; a block index is all there is when the mode was left
+        // some other way (another note, the code viewer).
+        const anchor = takeLeaveAnchor();
+        const scroller = window.document.getElementById('document-canvas');
+        if (anchor && scroller) editor.restoreAnchor(anchor, scroller);
+        else editor.focusBlock(block);
+      }}
       registerFlush={registerFlush}
       registerHistory={registerHistory}
     />

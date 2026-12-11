@@ -21,7 +21,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import Prism from 'prismjs';
 import 'prismjs/components/prism-markup';
 import 'prismjs/components/prism-markdown';
-import { blockAtOffset, offsetOfBlock } from './source-lines';
+import { blockAtOffset, blockRange, offsetOfBlock } from './source-lines';
+import { sourceOffsetFor, type BlockPoint, type ModeAnchor } from './source-anchor';
 import { indentCodeText } from './editor/noto/code-indent';
 
 /** Typing pauses this long before the document takes the text. */
@@ -45,8 +46,12 @@ interface SourceStep {
 export interface SourceModeProps {
   /** The text as the document holds it now. */
   readonly initialText: string;
-  /** The block the caret was in, which is where the text opens. */
+  /** The block the caret was in, which is where the text opens when there is no anchor. */
   readonly startBlock: number;
+  /** The caret and the view as the rendered note had them, in its terms. */
+  readonly start?: ModeAnchor | null;
+  /** Lets the owner read where the caret and the view are, before the mode is left. */
+  readonly registerAnchor?: (read: (() => ModeAnchor | null) | null) => void;
   /** Put the text into the document; true when anything changed. */
   readonly apply: (markdown: string) => boolean;
   /** Called when the mode is left, with the block the caret was in. */
@@ -57,11 +62,19 @@ export interface SourceModeProps {
   readonly registerHistory: (step: ((direction: 'undo' | 'redo') => boolean) | null) => void;
 }
 
-export function SourceMode({ initialText, startBlock, apply, onLeave, registerFlush, registerHistory }: SourceModeProps) {
+export function SourceMode({ initialText, startBlock, start = null, apply, onLeave, registerFlush, registerHistory, registerAnchor }: SourceModeProps) {
   const [text, setText] = useState(initialText);
   const textRef = useRef(text);
   textRef.current = text;
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  /** The coloured copy under the field, laid out as the field is: where a character is drawn is read from here. */
+  const highlightRef = useRef<HTMLPreElement>(null);
+  const startAt = useMemo(
+    () => (start ? offsetOfRenderedPoint(initialText, start.caret) : offsetOfBlock(initialText, startBlock)),
+    // The opening place only.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
   const timer = useRef<number | null>(null);
   const pending = useRef<string | null>(null);
   // The text the note was last given, so leaving can tell whether the field
@@ -80,6 +93,30 @@ export function SourceMode({ initialText, startBlock, apply, onLeave, registerFl
       applyText(draft);
     }
   }, [applyText]);
+
+  // Read while the field is still on the page: by the time the mode's
+  // unmount runs, the field and its coloured copy are gone.
+  useEffect(() => {
+    if (!registerAnchor) return undefined;
+    registerAnchor(() => {
+      const input = inputRef.current;
+      const pre = highlightRef.current;
+      const scroller = input?.closest('.canvas-scroll');
+      if (!input || !pre || !(scroller instanceof HTMLElement)) return null;
+      const value = input.value;
+      const at = input.selectionDirection === 'backward' ? input.selectionStart : input.selectionEnd;
+      const caretPoint = sourcePointAt(value, at);
+      const top = scroller.getBoundingClientRect().top;
+      const caretRect = charRect(pre, at);
+      if (caretRect && caretRect.top - top >= 0 && caretRect.top - top < scroller.clientHeight) {
+        return { caret: caretPoint, view: caretPoint, y: caretRect.top - top };
+      }
+      const first = offsetAtTop(pre, top + 4, value.length);
+      const firstRect = charRect(pre, first);
+      return { caret: caretPoint, view: sourcePointAt(value, first), y: firstRect ? firstRect.top - top : 0 };
+    });
+    return () => registerAnchor(null);
+  }, [registerAnchor]);
 
   useEffect(() => {
     registerFlush(flush);
@@ -130,18 +167,27 @@ export function SourceMode({ initialText, startBlock, apply, onLeave, registerFl
     // text written back by React on every key, which cut the browser's undo
     // into single characters: Cmd+Z took back one letter at a time.
     input.value = initialText;
-    const at = offsetOfBlock(initialText, startBlock);
-    input.focus();
+    const at = startAt;
+    // The selection before the focus: a focused field that is handed a caret
+    // scrolls it into view, which would undo keeping the page where it was
+    // when the caret was off screen.
     input.setSelectionRange(at, at);
+    input.focus({ preventScroll: true });
     caret.current = at;
-    // Scroll the caret's line into the middle rather than leaving it under
-    // the fold: a textarea does not scroll to a programmatic selection.
+    const scroller = input.closest('.canvas-scroll');
+    if (!(scroller instanceof HTMLElement)) return;
+    // What the eye was on goes back to the same height on the page, so the
+    // switch reads as the markup appearing in place rather than a jump.
+    const seen = start && highlightRef.current ? charRect(highlightRef.current, offsetOfRenderedPoint(initialText, start.view)) : null;
+    if (start && seen) {
+      scroller.scrollTop += seen.top - scroller.getBoundingClientRect().top - start.y;
+      return;
+    }
+    // No anchor: the caret's line a third of the way down rather than under
+    // the fold, since a textarea does not scroll to a programmatic selection.
     const lines = initialText.slice(0, at).split('\n').length - 1;
     const lineHeight = parseFloat(getComputedStyle(input).lineHeight) || 22;
-    const scroller = input.closest('.canvas-scroll');
-    if (scroller instanceof HTMLElement) {
-      scroller.scrollTop = Math.max(0, lines * lineHeight - scroller.clientHeight / 3);
-    }
+    scroller.scrollTop = Math.max(0, lines * lineHeight - scroller.clientHeight / 3);
     // Only on mount: the text changes on every key, and the caret is the reader's after that.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -171,7 +217,7 @@ export function SourceMode({ initialText, startBlock, apply, onLeave, registerFl
 
   // Undo history: the text after each step, with the caret where the step left it.
   const steps = useRef<{ list: SourceStep[]; at: number; last: number }>({
-    list: [{ text: initialText, caret: offsetOfBlock(initialText, startBlock) }],
+    list: [{ text: initialText, caret: startAt }],
     at: 0,
     last: 0,
   });
@@ -210,7 +256,7 @@ export function SourceMode({ initialText, startBlock, apply, onLeave, registerFl
 
   return (
     <div className="noto-source" data-testid="source-mode">
-      <pre className="noto-source-highlight" aria-hidden="true" dangerouslySetInnerHTML={{ __html: html }} />
+      <pre ref={highlightRef} className="noto-source-highlight" aria-hidden="true" dangerouslySetInnerHTML={{ __html: html }} />
       <textarea
         ref={inputRef}
         className="noto-source-input"
@@ -247,4 +293,64 @@ export function SourceMode({ initialText, startBlock, apply, onLeave, registerFl
       />
     </div>
   );
+}
+
+/** A rendered point, as an offset in the whole source text. */
+function offsetOfRenderedPoint(markdown: string, point: BlockPoint): number {
+  const range = blockRange(markdown, point.block);
+  return range.start + sourceOffsetFor(point.text, markdown.slice(range.start, range.end), point.at, point.leans);
+}
+
+/** Offset `at` of the source as a point in its block, in the source's terms. */
+function sourcePointAt(markdown: string, at: number): BlockPoint {
+  const block = blockAtOffset(markdown, at);
+  const range = blockRange(markdown, block);
+  const text = markdown.slice(range.start, range.end);
+  return { block, text, at: Math.max(0, Math.min(at - range.start, text.length)), leans: 'back' };
+}
+
+/** The coloured copy's text runs, and the offset each starts at. */
+function textRuns(pre: HTMLElement): { readonly nodes: Text[]; readonly starts: number[] } {
+  const nodes: Text[] = [];
+  const starts: number[] = [];
+  const walker = document.createTreeWalker(pre, NodeFilter.SHOW_TEXT);
+  let seen = 0;
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const text = node as Text;
+    nodes.push(text);
+    starts.push(seen);
+    seen += text.data.length;
+  }
+  return { nodes, starts };
+}
+
+/** Where character `offset` is drawn, measured on the coloured copy. */
+function charRect(pre: HTMLElement, offset: number, runs = textRuns(pre)): DOMRect | null {
+  const { nodes, starts } = runs;
+  let low = 0;
+  let high = nodes.length - 1;
+  while (low < high) {
+    const middle = (low + high + 1) >> 1;
+    if (starts[middle]! <= offset) low = middle; else high = middle - 1;
+  }
+  const node = nodes[low];
+  if (!node) return null;
+  const inside = Math.max(0, Math.min(offset - starts[low]!, node.data.length - 1));
+  const range = document.createRange();
+  range.setStart(node, inside);
+  range.setEnd(node, Math.min(inside + 1, node.data.length));
+  return range.getClientRects()[0] ?? range.getBoundingClientRect();
+}
+
+/** The first character drawn below `top`: what is at the top of the page. */
+function offsetAtTop(pre: HTMLElement, top: number, length: number): number {
+  const runs = textRuns(pre);
+  let low = 0;
+  let high = Math.max(0, length - 1);
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    const rect = charRect(pre, middle, runs);
+    if (rect && rect.bottom > top) high = middle; else low = middle + 1;
+  }
+  return low;
 }
