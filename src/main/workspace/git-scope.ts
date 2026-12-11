@@ -32,10 +32,15 @@ import {
 } from '../../shared/workspace/v1/contracts';
 
 /**
- * Not `--literal-pathspecs`: that reads the folder's `:(top,literal)` pathspec
- * as a file name. The pathspec carries `literal` itself.
+ * A repository's own config must not choose a program for git to run: no
+ * fsmonitor, and no signature check on `log` (which runs `gpg.program` for a
+ * signed commit when `log.showSignature` is on). Not `--literal-pathspecs`:
+ * that reads the folder's `:(top,literal)` pathspec as a file name, and the
+ * pathspec carries `literal` itself.
  */
-const PLUMBING = ['--no-optional-locks', '-c', 'core.fsmonitor=false', '-c', 'core.quotePath=false'];
+export const PLUMBING = [
+  '--no-optional-locks', '-c', 'core.fsmonitor=false', '-c', 'core.quotePath=false', '-c', 'log.showSignature=false',
+];
 const TIMEOUT_MS = 4_000;
 /** A side of a diff past this is not read: the sheet would not draw it anyway. */
 const MAX_TEXT_BYTES = 2 * 1024 * 1024;

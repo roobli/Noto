@@ -13,7 +13,14 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { systemGit } from '../../src/main/workspace/git-marks';
-import { GitScopeReader, parseNameStatus, parseNumstat, parseStages } from '../../src/main/workspace/git-scope';
+import { GitScopeReader, PLUMBING, parseNameStatus, parseNumstat, parseStages } from '../../src/main/workspace/git-scope';
+
+describe('what a repository may not choose', () => {
+  it('turns off fsmonitor and the signature check, which would run a program the repository names', () => {
+    expect(PLUMBING.join(' ')).toContain('-c core.fsmonitor=false');
+    expect(PLUMBING.join(' ')).toContain('-c log.showSignature=false');
+  });
+});
 
 describe('reading git output', () => {
   it('splits each file into its staged and unstaged halves', () => {
