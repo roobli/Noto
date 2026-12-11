@@ -464,6 +464,9 @@ export function buildMenuTemplate(options: MenuTemplateOptions): MenuItemConstru
       // Every folder but the ones holding the note in front, which is what a
       // reader tidying the tree after a search is tidying towards.
       command('Collapse Other Folders', mac ? 'Control+-' : 'Alt+-', 'tree-collapse-all'),
+      // With the tree focused on a folder, Changes and Quick Open look inside
+      // it; this widens the one in front to the whole vault, and back.
+      command('Focused Folder or Whole Vault', mac ? 'Alt+Command+A' : 'Alt+Shift+A', 'scope-whole-vault'),
       { type: 'separator' },
       {
         // Typora's own: the stylesheets in a folder, one of them in use.

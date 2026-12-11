@@ -587,6 +587,35 @@ button:disabled { color: var(--muted); opacity: 0.7; }
 .rail-plugin-page { min-height: 100%; }
 
 /* Changes: a line saying what kind of changes, then the tree. */
+/* The folder Changes is narrowed to, or the whole vault: Quick Open's own scope chip. */
+.changes-scope {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 8px 6px;
+  font: 400 11.5px/1.4 tokens.$ui;
+  color: var(--muted);
+
+  span { white-space: nowrap; }
+}
+
+.scope-chip {
+  min-width: 0;
+  max-width: 180px;
+  overflow: hidden;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  padding: 1px 9px;
+  color: var(--accent);
+  font: 400 12px/1.4 tokens.$ui;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  cursor: pointer;
+
+  &.is-whole { background: none; border: 1px dashed var(--line-strong); color: var(--muted); }
+}
+
 .changes-summary {
   margin: 2px 0 6px;
   color: var(--muted);
@@ -3210,6 +3239,8 @@ strong.is-gone { color: var(--muted); font-weight: inherit; text-decoration: lin
 
 /* The folder the search is narrowed to, which is left by pressing it or by
    backspacing out of an empty box. */
+.quick-scope.is-whole { background: none; border: 1px dashed var(--line-strong); color: var(--muted); }
+
 .quick-scope {
   flex: 0 0 auto;
   max-width: 240px;

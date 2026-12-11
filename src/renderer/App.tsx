@@ -2829,6 +2829,14 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
 
   /** Bumped to shut every folder but the current note's, which the tree watches for. */
   const [treeCollapse, setTreeCollapse] = useState(0);
+  /** The folder the tree is focused on, which Changes and Quick Open follow; null for the whole open folder. */
+  const [treeFocused, setTreeFocused] = useState<string | null>(null);
+  const onTreeFocusChange = useCallback((folder: string | null) => {
+    setTreeFocused(folder);
+    slotState.update({ focused: folder });
+  }, [slotState]);
+  /** Bumped by Alt-Command-A with Quick Open in front. */
+  const [quickWide, setQuickWide] = useState(0);
   /** A folder the tree should focus on, asked for from its row menu; the token tells one ask from the next. */
   const [treeFocus, setTreeFocus] = useState<{ readonly path: string; readonly token: number } | null>(null);
   useEffect(() => window.notoWorkspace.onFocusFolder((event) => {
@@ -3317,6 +3325,26 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
         setQuickOutline({ open: false, initialQuery: '', fromQuickOpen: false });
         setDebugConsole((open) => !open);
         break;
+      case 'scope-whole-vault': {
+        // The view in front between the tree's focus and the whole vault:
+        // Quick Open while it is open, else the views in the rail.
+        if (quickOpen.open) {
+          setQuickWide((current) => current + 1);
+          break;
+        }
+        const scope = slotState.host.scope();
+        if (scope.focus === null) {
+          window.dispatchEvent(new CustomEvent('noto:notice', { detail: 'The tree is not focused on a folder, so everything is in view already.' }));
+          break;
+        }
+        slotState.host.setScopeWide(!scope.wide);
+        window.dispatchEvent(new CustomEvent('noto:notice', {
+          detail: scope.wide
+            ? `Changes is back inside ${scope.focus.split(/[\\/]/).filter(Boolean).pop() ?? scope.focus}.`
+            : 'Changes lists the whole vault. The tree keeps its focus.',
+        }));
+        break;
+      }
       case 'tree-collapse-all':
         setRail((current) => ({ ...current, open: true, view: 'files', returnView: null }));
         setTreeCollapse((current) => current + 1);
@@ -3675,6 +3703,7 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
               heldFolders: settings.treeHeld,
               noteExtensions: settings.treeNoteExtensions,
               focusRequest: treeFocus,
+              onFocusChange: onTreeFocusChange,
             }}
             onCollapseTree={() => setTreeCollapse((current) => current + 1)}
           />
@@ -4161,6 +4190,10 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
 
       <QuickOpen
         open={quickOpen.open}
+        focusScope={folder.root && treeFocused && treeFocused.startsWith(folder.root)
+          ? treeFocused.slice(folder.root.length).replace(/^[\\/]+/, '').replace(/\\/g, '/')
+          : ''}
+        wideToken={quickWide}
         disabledShortcuts={settings.disabledShortcuts}
         mode={quickOpen.mode}
         onMode={(mode) => setQuickOpen({ open: true, mode })}

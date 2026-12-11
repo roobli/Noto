@@ -78,9 +78,69 @@ async function capture(app: ElectronApplication, file: string): Promise<void> {
   writeFileSync(file, Buffer.from(png, 'base64'));
 }
 
+async function invokeMenu(app: ElectronApplication, id: string): Promise<void> {
+  await app.evaluate(({ Menu }, wanted) => {
+    const find = (items: Electron.MenuItem[]): Electron.MenuItem | null => {
+      for (const item of items) {
+        if (item.id === wanted) return item;
+        const nested = item.submenu ? find(item.submenu.items) : null;
+        if (nested) return nested;
+      }
+      return null;
+    };
+    const target = find(Menu.getApplicationMenu()!.items);
+    if (!target) throw new Error(`no menu item ${wanted}`);
+    target.click();
+  }, id);
+}
+
 const toggle = (page: Page) => page.locator('[data-testid="rail-page-toggle"][data-page="dev.lr00rl.noto.changes:changes"]');
 
 test.describe('the Changes page', () => {
+  test('follows the folder the tree is focused on, and widens to the whole vault on one key', async () => {
+    const vault = changedVault();
+    const { app, page } = await launch(vault);
+    try {
+      // Focus the tree on Work, which holds two of the three changes.
+      await page.locator(`[data-testid="tree-directory"][data-path="${path.join(vault, 'Work').replace(/\\/g, '\\\\')}"]`).click({ modifiers: ['Alt'] });
+      await expect(page.locator('[data-testid="tree-focusbar"]')).toBeVisible();
+      await toggle(page).click();
+      const view = page.getByTestId('rail-plugin-view');
+      await expect(view.getByTestId('changes-scope-chip')).toHaveText('Work');
+      await expect(view.getByTestId('changes-scope')).toContainText('2 of 3');
+      await expect(view.getByTestId('changes-file')).toHaveCount(2);
+      await expect(view.getByTestId('changes-summary')).toHaveText('1 changed · 1 new');
+
+      // The chip, or the key, widens Changes to the vault, and back.
+      await view.getByTestId('changes-scope-chip').click();
+      await expect(view.getByTestId('changes-scope-chip')).toHaveText('Whole vault');
+      await expect(view.getByTestId('changes-file')).toHaveCount(3);
+      await invokeMenu(app, 'scope-whole-vault');
+      await expect(view.getByTestId('changes-scope-chip')).toHaveText('Work');
+      await expect(view.getByTestId('changes-file')).toHaveCount(2);
+
+      // Quick Open opens inside the focus, and the key widens it.
+      await invokeMenu(app, 'quick-open');
+      await expect(page.getByTestId('quick-scope')).toHaveText('Work');
+      await expect(page.getByTestId('quick-result').filter({ hasText: 'kept' })).toHaveCount(0);
+      await expect(page.getByTestId('quick-result').filter({ hasText: 'audit' })).toHaveCount(1);
+      await invokeMenu(app, 'scope-whole-vault');
+      await expect(page.getByTestId('quick-scope-whole')).toBeVisible();
+      await expect(page.getByTestId('quick-result').filter({ hasText: 'kept' })).toHaveCount(1);
+      await page.getByTestId('quick-scope-whole').click();
+      await expect(page.getByTestId('quick-scope')).toHaveText('Work');
+      await page.keyboard.press('Escape');
+
+      // Collapse works inside the focus, says so, and keeps it: the tree
+      // comes back to the front still focused, after all the widening above.
+      await invokeMenu(app, 'tree-collapse-all');
+      await expect(page.getByTestId('status-notice')).toContainText('The focus stays.');
+      await expect(page.locator('[data-testid="tree-focusbar"]')).toBeVisible();
+    } finally {
+      await app.close();
+    }
+  });
+
   test('lists only the changed notes, counts them, and opens one', async () => {
     const vault = changedVault();
     const { app, page } = await launch(vault);

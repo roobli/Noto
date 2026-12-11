@@ -153,7 +153,16 @@ export interface ShellHost {
    * a path outside it, or gone from disk, shows nothing.
    */
   showFileMenu(path: string, kind: 'file' | 'directory'): void;
-  /** Called when the folder or the note in front changes. */
+  /**
+   * Where views that list notes look: the folder the file tree is focused
+   * on (null when it shows the whole open folder), and whether the reader
+   * widened those views to the whole vault for now. A view narrows itself to
+   * `focus` unless `wide`.
+   */
+  scope(): { readonly focus: string | null; readonly wide: boolean };
+  /** Widen views that list notes to the whole vault, or narrow them back to the focus. */
+  setScopeWide(wide: boolean): void;
+  /** Called when the folder, the note in front, or the scope changes. */
   subscribe(listener: () => void): Disposer;
 }
 
@@ -590,6 +599,9 @@ export class RailPageRegistry {
 export class ShellState {
   private folderRoot: string | null = null;
   private active: string | null = null;
+  private focused: string | null = null;
+  private wide = false;
+  private scopeNow: { readonly focus: string | null; readonly wide: boolean } = { focus: null, wide: false };
   private marks: GitSnapshot | null = null;
   private readonly where = new Signal();
   private readonly gitChanged = new Signal();
@@ -627,6 +639,13 @@ export class ShellState {
     activeNote: () => this.active,
     openNote: (path) => this.open(path),
     showFileMenu: (path, kind) => this.menu(path, kind),
+    scope: () => this.scopeNow,
+    setScopeWide: (wide) => {
+      if (wide === this.wide || (wide && this.focused === null)) return;
+      this.wide = wide;
+      this.scopeNow = { focus: this.focused, wide };
+      this.where.emit();
+    },
     subscribe: (listener) => this.where.subscribe(listener),
   };
 
@@ -723,9 +742,16 @@ export class ShellState {
     this.menu = menu;
   }
 
-  update(next: { folder?: string | null; active?: string | null; git?: GitSnapshot | null }): void {
+  update(next: { folder?: string | null; active?: string | null; focused?: string | null; git?: GitSnapshot | null }): void {
     let moved = false;
     if (next.folder !== undefined && next.folder !== this.folderRoot) { this.folderRoot = next.folder; moved = true; }
+    // A new focus starts narrowed: widening was about the last one.
+    if (next.focused !== undefined && next.focused !== this.focused) {
+      this.focused = next.focused;
+      this.wide = false;
+      this.scopeNow = { focus: next.focused, wide: false };
+      moved = true;
+    }
     if (next.active !== undefined && next.active !== this.active) { this.active = next.active; moved = true; this.settle(); }
     if (moved) this.where.emit();
     if (next.git !== undefined && next.git !== this.marks) {

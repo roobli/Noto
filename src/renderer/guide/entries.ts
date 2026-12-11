@@ -629,8 +629,9 @@ export function guideChapters(mac: boolean): GuideChapter[] {
         {
           id: 'tree-focus',
           title: 'Focus on a folder',
+          commands: ['scope-whole-vault'],
           keys: [`${alt(mac)}click`],
-          what: 'Focus the tree on a folder so it becomes the rail’s root with a bar above it to climb back up. Escape shows everything again.',
+          what: 'Focus the tree on a folder so it becomes the rail’s root with a bar above it to climb back up. Changes, Quick Open and Collapse Other Folders then work inside it; one key widens the view in front to the whole vault and back. Escape in the tree shows everything again.',
           scene: 'win-tree-focus',
           since: 4,
         },

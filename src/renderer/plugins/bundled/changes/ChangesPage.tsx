@@ -74,8 +74,11 @@ function Level({ nodes, depth, active, folded, onFold, onOpen, onMenu }: {
 }
 
 export function ChangesPage({ host }: { host: RailPageHost }) {
-  const where = useSyncExternalStore(host.subscribe, () => `${host.folder() ?? ''}\0${host.activeNote() ?? ''}`);
-  const [root, active] = where.split('\0') as [string, string];
+  const where = useSyncExternalStore(host.subscribe, () => {
+    const scope = host.scope();
+    return `${host.folder() ?? ''}\0${host.activeNote() ?? ''}\0${scope.focus ?? ''}\0${scope.wide ? 'wide' : ''}`;
+  });
+  const [root, active, focus, wide] = where.split('\0') as [string, string, string, string];
   const git = host.git;
   const marks = useSyncExternalStore(git ? git.subscribe : () => () => {}, () => (git ? git.current() : null));
   const [folded, setFolded] = useState<ReadonlySet<string>>(() => new Set());
@@ -90,8 +93,18 @@ export function ChangesPage({ host }: { host: RailPageHost }) {
   const current = marks && root && marks.root === root ? marks : null;
   // Git's paths are under the folder's real location, which a link or a
   // Windows short name makes differ from the name the window was given.
-  const tree = useMemo(() => (current ? changeTree(current.realRoot ?? root, current.files) : []), [current, root]);
-  const counts = useMemo(() => changeCounts(current?.files ?? []), [current]);
+  // Inside the folder the tree is focused on, unless widened to the whole
+  // vault. Git names files under the folder's real location, so the focus is
+  // moved there before it is compared.
+  const realRoot = current ? current.realRoot ?? root : root;
+  const narrowedTo = focus && !wide && current ? `${realRoot}${focus.slice(root.length)}` : null;
+  const files = useMemo(() => {
+    if (!current) return [];
+    if (narrowedTo === null) return current.files;
+    return current.files.filter(([file]) => file.startsWith(`${narrowedTo}/`) || file.startsWith(`${narrowedTo}\\`));
+  }, [current, narrowedTo]);
+  const tree = useMemo(() => (current ? changeTree(narrowedTo ?? realRoot, files) : []), [current, narrowedTo, realRoot, files]);
+  const counts = useMemo(() => changeCounts(files), [files]);
   const body = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (body.current) sizeTreeGuides(body.current);
@@ -102,7 +115,29 @@ export function ChangesPage({ host }: { host: RailPageHost }) {
   if (!current || current.repository !== true) {
     return <p className="rail-empty" data-testid="changes-not-git">This folder is not in git, or git could not be read.</p>;
   }
-  if (tree.length === 0) return <p className="rail-empty" data-testid="changes-empty">Nothing has changed since the last commit.</p>;
+  const focusName = focus ? focus.split(/[\\/]/).filter(Boolean).pop() ?? focus : '';
+  // The scope, when the tree is focused: the folder, or the whole vault, and
+  // a press (or Alt-Command-A) changes between them.
+  const scopeLine = focus ? (
+    <p className="changes-scope" data-testid="changes-scope">
+      <button type="button" className={wide ? 'scope-chip is-whole' : 'scope-chip'} data-testid="changes-scope-chip"
+        title={wide ? `Back to ${focusName}` : `${focus}. Look in the whole vault`}
+        onClick={() => host.setScopeWide(!wide)}>
+        {wide ? 'Whole vault' : focusName}
+      </button>
+      <span>{wide ? `${current.files.length} changed` : `${files.length} of ${current.files.length}`}</span>
+    </p>
+  ) : null;
+  if (tree.length === 0) {
+    return (
+      <div className="changes-page" data-testid="changes-page">
+        {scopeLine}
+        <p className="rail-empty" data-testid="changes-empty">
+          {narrowedTo !== null && current.files.length > 0 ? `Nothing has changed in ${focusName}.` : 'Nothing has changed since the last commit.'}
+        </p>
+      </div>
+    );
+  }
 
   const summary = [
     counts.modified ? `${counts.modified} changed` : '',
@@ -111,6 +146,7 @@ export function ChangesPage({ host }: { host: RailPageHost }) {
   ].filter(Boolean).join(' · ');
   return (
     <div className="changes-page" data-testid="changes-page">
+      {scopeLine}
       <p className="changes-summary" data-testid="changes-summary">{summary}</p>
       <div className="changes-body" ref={body}>
         <Level nodes={tree} depth={0} active={active || null} folded={folded} onFold={onFold} onOpen={onOpen} onMenu={onMenu} />
