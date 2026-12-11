@@ -52,7 +52,7 @@ const config: ForgeConfig = {
       path.resolve(__dirname, 'node_modules/electron/dist/LICENSE'),
       path.resolve(__dirname, 'node_modules/electron/dist/LICENSES.chromium.html'),
     ],
-    // The N with the caret for its last stroke (`resources/icon/noto.svg`; `pnpm icons` draws the rest).
+    // The two o's of the name, linked (`resources/icon/noto.svg`; `pnpm icons` draws the rest).
     // No extension: the packager takes `.icns` on macOS and `.ico` on Windows.
     icon: path.resolve(__dirname, 'resources/icon/noto'),
     executableName: process.platform === 'linux' ? 'noto' : 'Noto',
