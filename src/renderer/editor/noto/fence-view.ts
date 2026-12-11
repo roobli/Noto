@@ -445,7 +445,8 @@ export class FenceView implements NodeView {
       }
       if (this.math.source !== this.node.textContent) {
         this.math.source = this.node.textContent;
-        renderDisplayMath(this.math.dom, this.node.textContent);
+        // With the note's own macros and labels, as a `$$` block is set.
+        renderDisplayMath(this.math.dom, this.node.textContent, this.view.state.doc);
       }
     } else if (this.math !== null) {
       this.math.dom.remove();

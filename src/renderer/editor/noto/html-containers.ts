@@ -177,7 +177,13 @@ export function toggleContainer(view: EditorView, opener: number, open?: boolean
   const container = state?.containers.find((one) => one.opener === opener);
   if (!state || !container) return;
   const next = open ?? !isOpen(state, container);
-  view.dispatch(view.state.tr.setMeta(htmlContainersKey, { opener, open: next } satisfies ToggleMeta));
+  const tr = view.state.tr.setMeta(htmlContainersKey, { opener, open: next } satisfies ToggleMeta);
+  // A caret in the body would be left in hidden text: it goes to the summary.
+  const head = view.state.selection.head;
+  if (!next && container.body.some(([from, to]) => head > from && head < to)) {
+    tr.setSelection(Selection.near(view.state.doc.resolve(container.openerEnd - 1), -1));
+  }
+  view.dispatch(tr);
 }
 
 /** The closed sections holding a position, outermost first. */
@@ -191,7 +197,7 @@ export function containerAt(state: EditorState, pos: number | null): HtmlContain
   if (pos === null) return null;
   const found = htmlContainersKey.getState(state);
   return found?.containers.find((container) => container.kind === 'details'
-    && pos >= container.opener && pos <= container.openerEnd) ?? null;
+    && pos >= container.opener && pos < container.openerEnd) ?? null;
 }
 
 /** Write or take away `open` in the opener, which is how the file says the section starts. */

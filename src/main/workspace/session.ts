@@ -203,6 +203,8 @@ export class WorkspaceSession {
    * anywhere until then.
    */
   private discarded = new Map<string, string>();
+  /** Write-backs under way, by path. */
+  private readonly puttingBack = new Map<string, Promise<void>>();
 
   /** The vault's graph, read once per version of its file. */
   private readonly graphCache = new GraphCache();
@@ -555,19 +557,41 @@ export class WorkspaceSession {
    * Write a discarded note back where it was, when it is asked for again and
    * nothing has taken its place: a file made there since is never replaced.
    */
-  private async putBackDiscarded(resolved: string): Promise<void> {
+  private putBackDiscarded(resolved: string): Promise<void> {
+    // One write per path at a time: Undo and a click on the row together
+    // would otherwise both find the path free and the second would fail.
+    const running = this.puttingBack.get(resolved);
+    if (running) return running;
+    const work = this.writeBackDiscarded(resolved).finally(() => this.puttingBack.delete(resolved));
+    this.puttingBack.set(resolved, work);
+    return work;
+  }
+
+  private async writeBackDiscarded(resolved: string): Promise<void> {
     const text = this.discarded.get(resolved);
     if (text === undefined) return;
     try {
       await access(resolved);
+      // Something has taken the place since: it is never replaced.
       this.discarded.delete(resolved);
       return;
     } catch {
       // Still gone: written back below.
     }
-    await mkdir(path.dirname(resolved), { recursive: true });
-    await writeFile(resolved, text, { encoding: 'utf8', flag: 'wx' });
-    this.discarded.delete(resolved);
+    try {
+      await mkdir(path.dirname(resolved), { recursive: true });
+      await writeFile(resolved, text, { encoding: 'utf8', flag: 'wx' });
+      this.discarded.delete(resolved);
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code ?? 'unknown';
+      // Made there in the moment between: the file there wins, as above.
+      if (code === 'EEXIST') {
+        this.discarded.delete(resolved);
+        return;
+      }
+      // Kept for another try; the open goes on and says what it finds.
+      this.logger.log('discarded_write_back_failed', { code });
+    }
   }
 
   /**

@@ -4058,7 +4058,8 @@
    back in the flow, where the caret can be moved through it. Clipped to a
    pixel, as it is behind the drawing, the arrow keys have nowhere to go and
    a press of End lands after the first character. */
-.ProseMirror .noto-html-block.noto-html-editing[data-preview='markup'] > .noto-html-drawn { display: none; }
+.ProseMirror .noto-html-block.noto-html-editing[data-preview='markup'] > .noto-html-drawn,
+.ProseMirror .noto-html-block.noto-html-editing[data-preview='fold'] > .noto-html-drawn { display: none; }
 
 .ProseMirror .noto-html-drawn {
   /* The box the note's markup is drawn in, and the box it stays in. A note

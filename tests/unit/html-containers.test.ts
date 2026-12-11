@@ -106,6 +106,17 @@ describe('opening and closing', () => {
     view.destroy();
   });
 
+  it('moves a caret out of a section before closing it, so it is not left in hidden text', () => {
+    const view = viewOf(NOTE);
+    const [section] = htmlContainersKey.getState(view.state)!.containers;
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, section!.body[0]![0] + 2)));
+    toggleContainer(view, section!.opener, false);
+    const head = view.state.selection.head;
+    expect(isOpen(htmlContainersKey.getState(view.state)!, section!)).toBe(false);
+    expect(head > section!.opener && head < section!.openerEnd).toBe(true);
+    view.destroy();
+  });
+
   it("keeps the reader's choice through edits elsewhere", () => {
     const view = viewOf(NOTE);
     const [section] = htmlContainersKey.getState(view.state)!.containers;

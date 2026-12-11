@@ -401,9 +401,10 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
     const anchor = sourceLeaveAnchorRef.current;
     sourceLeaveAnchorRef.current = null;
     sourceEnterAnchorRef.current = null;
-    sourcePlacedRef.current = anchor !== null;
     return anchor;
   }, []);
+  /** Only once the anchor has actually put the page back does the reading place yield to it. */
+  const markSourcePlaced = useCallback(() => { sourcePlacedRef.current = true; }, []);
   /** A note that should take the keys as soon as its editor is built: a new one just named. */
   const focusWhenReadyRef = useRef<string | null>(null);
   // Undo and Redo while Source Code Mode is open belong to its text.
@@ -1501,6 +1502,15 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
      */
     const unsubscribeExternal = window.notoFileTruth.onExternalChange((event) => {
       if (!active) return;
+      // A clean note deleted on disk closes by itself when asked to. Decided
+      // here, once, rather than in the updater below, which React may run
+      // twice; done after the render that marks it removed.
+      if (event.kind === 'missing') {
+        const before = docsRef.current.get(event.documentId);
+        if (before && !before.dirty && settingsRef.current.closeRemovedNotes) {
+          setTimeout(() => discardRemovedRef.current(event.documentId, 'closed'), 0);
+        }
+      }
       setDocs((current) => {
         const existing = current.get(event.documentId);
         if (!existing) return current;
@@ -1516,9 +1526,6 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
         }
         if (event.kind === 'missing') {
           next.set(event.documentId, { ...existing, state: 'File removed' });
-          if (!existing.dirty && settingsRef.current.closeRemovedNotes) {
-            queueMicrotask(() => discardRemovedRef.current(event.documentId, 'closed'));
-          }
           return next;
         }
         if (!existing.dirty && settingsRef.current.reloadExternalChanges) {
@@ -3973,6 +3980,7 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
                   start={sourceEnterAnchorRef.current}
                   registerAnchor={registerSourceAnchor}
                   takeLeaveAnchor={takeSourceLeaveAnchor}
+                  onPlaced={markSourcePlaced}
                   registerFlush={(flush) => { sourceFlushRef.current = flush; }}
                   registerHistory={(step) => { sourceHistoryRef.current = step; }}
                   stale={sourceStaleRef}
@@ -4492,13 +4500,14 @@ function otherFieldFocused(): boolean {
 }
 
 /** The source view over one editor: reads its text once, settles block-wise or via source escape. */
-function SourceModeView({ editor, fileText, startBlock, start, registerAnchor, takeLeaveAnchor, registerFlush, registerHistory, stale }: {
+function SourceModeView({ editor, fileText, startBlock, start, registerAnchor, takeLeaveAnchor, onPlaced, registerFlush, registerHistory, stale }: {
   editor: NotoEditor;
   fileText: string;
   startBlock: number;
   start: ModeAnchor | null;
   registerAnchor: (read: (() => ModeAnchor | null) | null) => void;
   takeLeaveAnchor: () => ModeAnchor | null;
+  onPlaced: () => void;
   registerFlush: (flush: (() => void) | null) => void;
   registerHistory: (step: ((direction: 'undo' | 'redo') => boolean) | null) => void;
   /** True once a reload has replaced the note this view was opened on. */
@@ -4530,7 +4539,7 @@ function SourceModeView({ editor, fileText, startBlock, start, registerAnchor, t
         // some other way (another note, the code viewer).
         const anchor = takeLeaveAnchor();
         const scroller = window.document.getElementById('document-canvas');
-        if (anchor && scroller) editor.restoreAnchor(anchor, scroller);
+        if (anchor && scroller && editor.restoreAnchor(anchor, scroller)) onPlaced();
         else editor.focusBlock(block);
       }}
       registerFlush={registerFlush}

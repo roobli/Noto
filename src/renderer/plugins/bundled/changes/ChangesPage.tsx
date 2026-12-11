@@ -23,6 +23,8 @@ const SCOPE_WORDS: Readonly<Record<GitScope, string>> = {
 };
 const SCOPES: readonly GitScope[] = ['all', 'staged', 'unstaged', 'commit'];
 const SCOPE_KEYS: Readonly<Record<string, GitScope>> = { 1: 'all', 2: 'staged', 3: 'unstaged', 4: 'commit' };
+/** How long the marks must stay still before git is read again. */
+const REREAD_MS = 250;
 
 /** What a row says beyond its name: lines added and removed, and whether it is part staged. */
 interface RowFacts {
@@ -136,18 +138,29 @@ export function ChangesPage({ host }: { host: RailPageHost }) {
   // lines of each row; the chosen scope's own when it is another. Asked
   // again whenever the marks move, which is whenever git's view changed.
   const [uncommitted, setUncommitted] = useState<GitScopeAnswer | null>(null);
+  const askedRef = useRef('');
   const [chosen, setChosen] = useState<GitScopeAnswer | null>(null);
+  // The marks move on every save; a burst of them is read once, a moment
+  // after it settles, rather than once each.
   useEffect(() => {
     if (!git || !repository) { setUncommitted(null); return undefined; }
     let live = true;
-    void git.scope('all', 0).then((answer) => { if (live) setUncommitted(answer); });
-    return () => { live = false; };
+    const timer = window.setTimeout(() => {
+      void git.scope('all', 0).then((answer) => { if (live) setUncommitted(answer); });
+    }, REREAD_MS);
+    return () => { live = false; window.clearTimeout(timer); };
   }, [git, repository, current]);
   useEffect(() => {
     if (!git || !repository || scope === 'all') { setChosen(null); return undefined; }
     let live = true;
-    void git.scope(scope, scope === 'commit' ? back : 0).then((answer) => { if (live) setChosen(answer); });
-    return () => { live = false; };
+    // A scope or commit the reader picked is read at once; only a move of the marks waits.
+    const asked = `${scope}:${back}`;
+    const wait = askedRef.current === asked ? REREAD_MS : 0;
+    askedRef.current = asked;
+    const timer = window.setTimeout(() => {
+      void git.scope(scope, scope === 'commit' ? back : 0).then((answer) => { if (live) setChosen(answer); });
+    }, wait);
+    return () => { live = false; window.clearTimeout(timer); };
   }, [git, repository, current, scope, back]);
 
   // Inside the folder the tree is focused on, unless widened to the whole
@@ -335,7 +348,7 @@ export function ChangesPage({ host }: { host: RailPageHost }) {
         <div className="changes-commit-subject" data-testid="changes-commit-subject">{commit.subject}</div>
         <div className="changes-commit-meta"><code>{commit.short}</code><span>{commit.author} · {when(commit.date)}</span></div>
       </div>
-    ) : <p className="rail-empty">No commit has touched this folder yet.</p>
+    ) : <p className="rail-empty">{back > 0 ? 'No older commit touched this folder.' : 'No commit has touched this folder yet.'}</p>
   ) : null;
 
   const summary = [

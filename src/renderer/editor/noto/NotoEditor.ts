@@ -74,7 +74,7 @@ import { notoInputRules, type InputRuleOptions } from './input-rules';
 import { EDITOR_COMMANDS, insertTable, notoKeymap } from './keymap';
 import { sortTasks, toggleTaskStatus, type TaskStampOptions } from './todo-manager';
 import { activeNodePlugin } from './active-node-plugin';
-import { containerAt, htmlContainersKey, htmlContainersPlugin, isOpen, setOpenByDefault } from './html-containers';
+import { containerAt, htmlContainersKey, htmlContainersPlugin, isOpen, setOpenByDefault, toggleContainer } from './html-containers';
 import { markBoundaryPlugin } from './mark-boundary';
 import { pointerHoldPlugin } from './pointer-hold';
 import { viewportLayoutPlugin } from './viewport-layout';
@@ -1112,15 +1112,15 @@ export class NotoEditor implements NotoEditorPort {
    * `anchor`'s points are in the source's terms, and its view point is
    * brought back to the same height below the top of `scroller`.
    */
-  restoreAnchor(anchor: ModeAnchor, scroller: HTMLElement): void {
+  restoreAnchor(anchor: ModeAnchor, scroller: HTMLElement): boolean {
     const view = this.view;
-    if (!view || view.state.doc.childCount === 0) return;
+    if (!view || view.state.doc.childCount === 0) return false;
     const doc = view.state.doc;
     const caret = positionOfSourcePoint(doc, anchor.caret);
     const seen = positionOfSourcePoint(doc, anchor.view);
     view.dispatch(view.state.tr.setSelection(Selection.near(doc.resolve(caret))));
     view.focus();
-    if (!view.dom.isConnected) return;
+    if (!view.dom.isConnected) return false;
     const pin = (): boolean => {
       if (this.view !== view) return false;
       let top: number;
@@ -1132,6 +1132,7 @@ export class NotoEditor implements NotoEditorPort {
     pin();
     this.stopHolding();
     this.stopHolding = holdPlace(view.dom, scroller, pin);
+    return true;
   }
 
   /** Ends a hold `restoreAnchor` left running; switching again must not be pulled back. */
@@ -1337,10 +1338,8 @@ export class NotoEditor implements NotoEditorPort {
       this.contextSection = null;
       if (opener === null) return false;
       if (name === SECTION_TOGGLE) {
-        const found = htmlContainersKey.getState(view.state);
-        const section = found?.containers.find((one) => one.opener === opener);
-        if (!found || !section) return false;
-        view.dispatch(view.state.tr.setMeta(htmlContainersKey, { opener, open: !isOpen(found, section) }));
+        if (!htmlContainersKey.getState(view.state)?.containers.some((one) => one.opener === opener)) return false;
+        toggleContainer(view, opener);
         return true;
       }
       if (this.readOnly) return false;

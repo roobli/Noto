@@ -46,6 +46,8 @@ const TIMEOUT_MS = 4_000;
 const MAX_TEXT_BYTES = 2 * 1024 * 1024;
 /** Untracked files past this have their lines left uncounted. */
 const MAX_COUNTED_BYTES = 1024 * 1024;
+/** Untracked files past this many are listed with their lines uncounted. */
+const MAX_COUNTED_FILES = 200;
 /** Rows past this are not listed; `truncated` says so. */
 const MAX_FILES = 2_000;
 /** The tree git compares against when there is no commit yet. */
@@ -227,14 +229,18 @@ export class GitScopeReader {
           : ['diff', head ? 'HEAD' : EMPTY_TREE, '--numstat', '-z', '--no-renames', '--no-ext-diff', '--no-textconv'];
       const stats = parseNumstat(await this.git(where, [...diffArgs, '--', spec]));
       const files: WorkspaceGitScopeFileV1[] = [];
+      let counted = 0;
       for (const entry of status) {
         const change = scope === 'staged' ? entry.staged : scope === 'unstaged' ? entry.unstaged : entry.change;
         if (change === null) continue;
         const absolute = this.inFolder(where, entry.path);
         if (absolute === null) continue;
         let numbers = stats.get(entry.path) ?? null;
-        // Untracked: git does not count it, so its lines are counted here.
-        if (numbers === null && entry.staged === null && entry.unstaged === 'new') {
+        // Untracked: git does not count it, so its lines are counted here,
+        // up to a budget: a fresh vault of thousands of notes is not read
+        // whole on every save.
+        if (numbers === null && entry.staged === null && entry.unstaged === 'new' && counted < MAX_COUNTED_FILES) {
+          counted += 1;
           numbers = { added: await countLines(absolute), removed: 0 };
         }
         files.push({
@@ -305,7 +311,7 @@ export class GitScopeReader {
     const where = await this.where(root);
     if (where === null) return none;
     const fromTop = path.relative(where.toplevel, real).split(path.sep).join('/');
-    if (fromTop.startsWith('..') || path.isAbsolute(fromTop)) return none;
+    if (fromTop === '..' || fromTop.startsWith('../') || path.isAbsolute(fromTop)) return none;
     const blob = async (rev: string): Promise<string | null> => {
       try {
         const text = await this.git(where, ['cat-file', 'blob', `${rev}:${fromTop}`]);
