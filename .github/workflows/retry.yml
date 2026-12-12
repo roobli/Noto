@@ -1,0 +1,58 @@
+# The weekly full run asks for four macOS shards plus the macOS installers at
+# once, and GitHub's hosted arm64 pool sometimes has no runner for a few of
+# them. Such a job ends "cancelled" while its tests never ran, its check run
+# carries the "not acquired by Runner" annotation, and the aggregate
+# `CI passed` check then fails the run for a capacity problem rather than a
+# test. This workflow waits for a CI run to finish and reruns only those jobs,
+# once, so the run's own `CI passed` re-evaluates green. A job that failed or
+# was cancelled for any other reason is left alone: that is a real failure,
+# not queueing.
+name: retry
+
+on:
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+
+permissions:
+  actions: write
+
+jobs:
+  rerun-unacquired:
+    # Only the schedule matters; a PR or a push to main can be pushed again,
+    # and `release.yml` calls `ci.yml` in its own run.
+    if: ${{ github.event.workflow_run.event == 'schedule' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Rerun the jobs GitHub never gave a runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: |
+          set -euo pipefail
+          # Drop any earlier retry of this attempt before queuing a fresh one.
+          gh api --paginate \
+            "repos/{owner}/{repo}/actions/runs/$RUN_ID/attempts/$RUN_ATTEMPT/jobs" \
+            --jq '.jobs[] | select(.name == "rerun-unacquired" and .conclusion != "completed") | .id' | \
+          while read -r id; do gh run cancel "$RUN_ID" >/dev/null 2>&1 || true; done
+
+          jobs_json=$(gh api --paginate "repos/{owner}/{repo}/actions/runs/$RUN_ID/jobs")
+
+          # jq cannot fetch per-job annotations, so do that in the shell.
+          targets=""
+          while IFS= read -r pair; do
+            id="${pair%% *}"; url="${pair#* }"
+            if gh api --silent "$url/annotations" --jq '.[].message' 2>/dev/null \
+              | grep -q 'not acquired by Runner'; then
+              targets="${targets}${targets:+,}$id"
+            fi
+          done < <(echo "$jobs_json" | jq -r '.jobs[] | select(.conclusion == "cancelled" and .check_run_url != null) | "\(.id) \(.check_run_url)"')
+
+          if [ -z "$targets" ]; then
+            echo "No job was cancelled for lack of a runner; nothing to rerun."
+            exit 0
+          fi
+          echo "Rerunning jobs: $targets"
+          gh api --silent "repos/{owner}/{repo}/actions/runs/$RUN_ID/rerun-failed-jobs" --method POST
