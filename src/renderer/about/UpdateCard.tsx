@@ -5,7 +5,7 @@
  * title bar keeps a chip for that build until it is installed.
  */
 
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { BUILD, releaseNotesUrl } from '../../shared/build-info';
 import type { UpdateStatusV1 } from '../../shared/updates/v1/contracts';
 import { SeedHead, StepGlyph } from '../brand/Brand';
@@ -22,13 +22,17 @@ export function UpdateCard({ status, onDownload, onInstall, onCheck, onClose }: 
   readonly onClose: () => void;
 }) {
   const latest = status.phase === 'up-to-date';
+  // Held in a ref: the window hands a new closure on every render, and a timer
+  // started again on each would keep the card up while the reader types.
+  const close = useRef(onClose);
+  close.current = onClose;
   useEffect(() => {
     if (!latest) return undefined;
-    const timer = window.setTimeout(onClose, LATEST_STAYS_MS);
+    const timer = window.setTimeout(() => close.current(), LATEST_STAYS_MS);
     return () => window.clearTimeout(timer);
-  }, [latest, onClose]);
+  }, [latest, status.checkedAt]);
 
-  const close = (
+  const closeButton = (
     <button type="button" className="icon-button update-card-close" aria-label="Close" title="Close" onClick={onClose}>
       <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.25 4.25 11.75 11.75M11.75 4.25 4.25 11.75" /></svg>
     </button>
@@ -65,14 +69,14 @@ export function UpdateCard({ status, onDownload, onInstall, onCheck, onClose }: 
       <aside className="update-card is-problem" data-testid="update-card" data-phase="error" aria-live="polite" title={status.problem}>
         <p><b>Could not reach GitHub.</b> Noto will ask again tomorrow.</p>
         <div className="update-card-actions"><button type="button" onClick={onCheck}>Try Again</button></div>
-        {close}
+        {closeButton}
       </aside>
     );
   }
   return (
     <aside className="update-card is-latest" data-testid="update-card" data-phase={status.phase} aria-live="polite">
       <p>You have the latest, Noto {status.currentVersion || BUILD.version}.</p>
-      {close}
+      {closeButton}
     </aside>
   );
 }

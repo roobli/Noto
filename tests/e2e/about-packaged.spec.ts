@@ -4,7 +4,7 @@
  * sends it, so no test waits on GitHub.
  */
 
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { expect, test, _electron as electron, type ElectronApplication, type Page } from '@playwright/test';
 import { packagedExecutable } from './packaged-app';
@@ -145,6 +145,13 @@ test.describe('update checks answer in the window', () => {
       await expect(page.getByTestId('app-icon-teal-sun')).toHaveAttribute('aria-checked', 'true');
       await expect.poll(async () => JSON.parse(await readFile(path.join(userData, 'settings.json'), 'utf8')))
         .toMatchObject({ appIcon: 'teal-sun', appIconTile: 'dark' });
+      // The drawing the Dock takes ships inside the app, for every colourway and tile.
+      const resources = await app.evaluate(() => process.resourcesPath);
+      for (const way of ['ink-ember', 'indigo-coral', 'teal-sun', 'gradient']) {
+        for (const tile of ['light', 'dark']) {
+          await expect(stat(path.join(resources, 'resources', 'icon', 'ways', `${way}-${tile}.png`))).resolves.toBeTruthy();
+        }
+      }
     } finally {
       await app.close();
     }

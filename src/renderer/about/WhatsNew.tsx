@@ -74,7 +74,11 @@ export function WhatsNew({ mac, onClose, onShowMe }: {
   const entries = useMemo(() => allGuideEntries(mac), [mac]);
   useEffect(() => {
     let live = true;
-    void import('../../../CHANGELOG.md?raw').then((module) => { if (live) setLog(parseChangelog(module.default)); });
+    // Without the changelog the sheet still has the guide's entries; only the folded lines go.
+    void import('../../../CHANGELOG.md?raw').then(
+      (module) => { if (live) setLog(parseChangelog(module.default)); },
+      () => { if (live) setLog(new Map()); },
+    );
     sheet.current?.focus();
     return () => { live = false; };
   }, []);

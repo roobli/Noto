@@ -179,9 +179,13 @@ function PenName() {
 
 function LicenseView() {
   const [text, setText] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
   useEffect(() => {
     let live = true;
-    void import('../../../LICENSE?raw').then((module) => { if (live) setText(module.default); });
+    void import('../../../LICENSE?raw').then(
+      (module) => { if (live) setText(module.default); },
+      () => { if (live) setFailed(true); },
+    );
     return () => { live = false; };
   }, []);
   return (
@@ -191,7 +195,9 @@ function LicenseView() {
         License, version 3 only. It comes with no warranty. The source of this build is at{' '}
         <button type="button" className="about-link-button" onClick={() => openLink(sourceUrl())}>{sourceUrl().replace(/^https:\/\//, '')}</button>.
       </p>
-      {text === null ? <SeedHead count={13} size={28} growing className="about-wait" /> : <pre className="about-license-text">{text}</pre>}
+      {failed
+        ? <p className="about-license-lead">The text could not be read here. It is the <button type="button" className="about-link-button" onClick={() => openLink(`${REPOSITORY}/blob/main/LICENSE`)}>LICENSE file on GitHub</button>.</p>
+        : text === null ? <SeedHead count={13} size={28} growing className="about-wait" /> : <pre className="about-license-text">{text}</pre>}
     </div>
   );
 }
@@ -210,6 +216,7 @@ const SHOWN = 160;
 
 function ComponentsView() {
   const [packages, setPackages] = useState<readonly InventoryPackage[] | null>(null);
+  const [failed, setFailed] = useState(false);
   const [query, setQuery] = useState('');
   const [group, setGroup] = useState<LicenseGroup | null>(null);
   const search = useRef<HTMLInputElement>(null);
@@ -218,7 +225,7 @@ function ComponentsView() {
     void import('../../../resources/provenance/THIRD_PARTY_INVENTORY.json').then((module) => {
       const value = (module.default ?? module) as { packages?: unknown[] };
       if (live) setPackages(inventoryRows(value.packages ?? []));
-    });
+    }, () => { if (live) setFailed(true); });
     search.current?.focus();
     return () => { live = false; };
   }, []);
@@ -253,7 +260,9 @@ function ComponentsView() {
           </button>
         ))}
       </div>
-      {packages === null
+      {failed
+        ? <p className="about-license-lead">The list could not be read here; the notices link above has every package.</p>
+        : packages === null
         ? <SeedHead count={21} size={32} growing className="about-wait" />
         : (
           <ul className="about-inventory" data-testid="about-inventory">

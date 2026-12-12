@@ -102,6 +102,7 @@ import { About, copyText, openLink, runtimeInfo, type AboutView } from './about/
 import { WhatsNew } from './about/WhatsNew';
 import { UpdateCard } from './about/UpdateCard';
 import { SheetBoundary } from './about/SheetBoundary';
+import { insideFolder } from './inside-folder';
 import { BrandMark, SeedHead, StepGlyph } from './brand/Brand';
 import { BUILD, problemReportUrl, versionInfo } from '../shared/build-info';
 import type { UpdateStatusV1 } from '../shared/updates/v1/contracts';
@@ -413,12 +414,13 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
         setUpdateCard(true);
       }
     };
+    const unsubscribe = window.notoUpdates.onChanged(hear);
+    // A launch check can finish before this window listens: what it found is
+    // judged the same way, so its card is not lost.
     void window.notoUpdates.status({ version: 1, requestId: rid('update-status') }).then((reply) => {
-      if (!reply.ok) return;
-      updateSeenRef.current.checkedAt = reply.value.checkedAt;
-      setUpdateStatus(reply.value);
+      if (reply.ok) hear(reply.value);
     });
-    return window.notoUpdates.onChanged(hear);
+    return unsubscribe;
   }, []);
 
   const updateCall = useCallback((what: 'check' | 'openRelease' | 'install') => {
@@ -3403,13 +3405,17 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
         // The order is main's, so the tree has to ask again to see it.
         setTreeVersion((current) => ({ token: current.token + 1, only: null }));
         break;
+      // About and What's New are one sheet at a time, so one Escape closes one.
       case 'about':
+        setWhatsNew(false);
         setAboutView((current) => (current === 'about' ? null : 'about'));
         break;
       case 'open-source-licenses':
+        setWhatsNew(false);
         setAboutView('components');
         break;
       case 'whats-new':
+        setAboutView(null);
         setWhatsNew((open) => !open);
         break;
       case 'keyboard-shortcuts':
@@ -3763,8 +3769,7 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
             open={rail.open}
             search={{
               onSearch: searchContent,
-              focus: folder.root && railScope.focus && railScope.focus.startsWith(folder.root)
-                && railScope.focus.length > folder.root.length
+              focus: folder.root && railScope.focus && insideFolder(railScope.focus, folder.root)
                 ? {
                     scope: railScope.focus.slice(folder.root.length).replace(/^[\\/]+/, '').replace(/\\/g, '/'),
                     name: railScope.focus.split(/[\\/]/).filter(Boolean).pop() ?? railScope.focus,
@@ -4339,7 +4344,7 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
 
       <QuickOpen
         open={quickOpen.open}
-        focusScope={folder.root && treeFocused && treeFocused.startsWith(folder.root)
+        focusScope={folder.root && treeFocused && insideFolder(treeFocused, folder.root)
           ? treeFocused.slice(folder.root.length).replace(/^[\\/]+/, '').replace(/\\/g, '/')
           : ''}
         wideToken={quickWide}

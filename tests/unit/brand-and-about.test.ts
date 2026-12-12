@@ -145,3 +145,15 @@ describe('the components list', () => {
     expect(rows.every((row) => typeof row.license === 'string' && row.license.length > 0)).toBe(true);
   });
 });
+
+describe('a folder below the open one', () => {
+  it('goes by whole names', async () => {
+    const { insideFolder } = await import('../../src/renderer/inside-folder');
+    expect(insideFolder('/vault/notes', '/vault')).toBe(true);
+    expect(insideFolder('/vault/notes', '/vault/')).toBe(true);
+    expect(insideFolder('C:\\vault\\notes', 'C:\\vault')).toBe(true);
+    expect(insideFolder('/vault-archive/x', '/vault')).toBe(false);
+    expect(insideFolder('/vault', '/vault')).toBe(false);
+    expect(insideFolder('/vault/', '/vault')).toBe(false);
+  });
+});
