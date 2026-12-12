@@ -13,6 +13,8 @@
  * file.
  */
 
+import { BrandMark } from './brand/Brand';
+import { MARK_COLOURS, MARK_WAYS } from '../shared/brand/mark';
 import { MemoryPane } from './MemoryPane';
 import { copyThroughSelection } from './editor/noto/clipboard';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
@@ -27,6 +29,7 @@ import {
   type ProseFaceV1,
   type RemoteStatusReplyV1,
   type UpdateChannelSettingV1,
+  type AppIconTileV1,
 } from '../shared/settings/v1/contracts';
 import type { UpdateStatusV1 } from '../shared/updates/v1/contracts';
 import { isComposing } from './ime';
@@ -89,7 +92,7 @@ function SectionGlyph({ name }: { name: SettingsSection }) {
   };
   return (
     <svg className="pref-glyph" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"
-      fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round">
+      fill="none" stroke="currentColor" style={{ strokeWidth: 'var(--icon-stroke)' }} strokeLinecap="round" strokeLinejoin="round">
       <path d={paths[name]} />
     </svg>
   );
@@ -793,6 +796,42 @@ function Tiles<T extends string>({ label, hint, options, value, onPick, testPref
   );
 }
 
+const APP_ICON_TILE_CHOICES: readonly { value: AppIconTileV1; label: string; hint?: string }[] = [
+  { value: 'light', label: 'Light' },
+  { value: 'dark', label: 'Dark' },
+  { value: 'theme', label: 'Theme', hint: 'Light or dark with Noto’s theme.' },
+];
+
+/**
+ * The app icon's colourway and tile. The Dock (or the window, off macOS) takes
+ * it at once; the icon in Finder or the Start menu stays the one the build
+ * shipped with, which is ink and ember.
+ */
+function AppIconPicker({ settings, onChange }: {
+  settings: NotoSettingsV1;
+  onChange: (patch: Partial<NotoSettingsV1>) => void;
+}) {
+  const system = typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches;
+  const night = settings.appIconTile === 'dark'
+    || (settings.appIconTile === 'theme' && (settings.theme === 'dark' || (settings.theme === 'system' && system)));
+  return (
+    <>
+      <Tiles label="App icon" hint="The ribbon in the Dock and on the window. Finder keeps the one Noto shipped with."
+        options={MARK_WAYS.map((way) => ({ value: way, label: MARK_COLOURS[way].name, hint: MARK_COLOURS[way].note }))}
+        value={settings.appIcon}
+        art={(way) => (
+          <span className="pref-app-icon" data-way={way}
+            style={{ background: night ? MARK_COLOURS[way].tileNight : MARK_COLOURS[way].tile }}>
+            <BrandMark way={way} night={night} size={30} />
+          </span>
+        )}
+        onPick={(value) => onChange({ appIcon: value })} testPrefix="app-icon" />
+      <Choices label="Icon tile" options={APP_ICON_TILE_CHOICES} value={settings.appIconTile}
+        onPick={(value) => onChange({ appIconTile: value })} testPrefix="app-icon-tile" />
+    </>
+  );
+}
+
 /** A page in miniature: the rail's ground, then three lines of text. */
 function MiniPage({ tone }: { tone: 'light' | 'dark' }) {
   return <span className={`pref-mini is-${tone}`}><i /><i /><i /></span>;
@@ -903,7 +942,7 @@ export function Settings({
               which pane somebody filed it under. */}
           <label className="pref-search">
             <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true" fill="none"
-              stroke="currentColor" strokeWidth="1.4" strokeLinecap="round">
+              stroke="currentColor" style={{ strokeWidth: 'var(--icon-stroke)' }} strokeLinecap="round">
               <circle cx="7" cy="7" r="4.2" /><path d="m10.2 10.2 3 3" />
             </svg>
             <input
@@ -1001,6 +1040,7 @@ export function Settings({
                 <Tiles label="Theme" hint="System follows the computer between light and dark."
                   options={THEMES} value={settings.theme} art={themeArt}
                   onPick={(value) => onChange({ theme: value })} testPrefix="theme" />
+                <AppIconPicker settings={settings} onChange={onChange} />
                 <p className="pref-group">Document</p>
                 <Slider label="Text size" hint="100% of the zoom. Command with plus and minus zoom a note as a browser does; Command-0 comes back here."
                   setting="fontSize" value={settings.fontSize}

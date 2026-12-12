@@ -1,11 +1,11 @@
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { expect, test, _electron as electron, type ElectronApplication, type Page } from '@playwright/test';
-import { packagedExecutable } from './packaged-app';
+import { dataPath, packagedExecutable } from './packaged-app';
 
 const resultRoot = path.join(process.cwd(), 'test-results', 'rail-search');
 
-async function launch(name: string): Promise<{ app: ElectronApplication; page: Page }> {
+async function launch(name: string): Promise<{ app: ElectronApplication; page: Page; vault: string }> {
   const workspace = path.join(resultRoot, name);
   await rm(workspace, { recursive: true, force: true });
   await mkdir(path.join(workspace, 'user-data'), { recursive: true });
@@ -21,7 +21,7 @@ async function launch(name: string): Promise<{ app: ElectronApplication; page: P
   const page = await app.firstWindow();
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.waitForSelector('[data-testid="file-tree"]', { state: 'visible', timeout: 30_000 });
-  return { app, page };
+  return { app, page, vault };
 }
 
 async function invokeMenu(app: ElectronApplication, id: string): Promise<void> {
@@ -106,6 +106,29 @@ test.describe('search in the rail', () => {
       await expect(page.getByTestId('search-panel')).toHaveCount(0);
       await expect(page.getByTestId('file-tree')).toBeVisible();
       await expect(page.getByTestId('rail-search')).toHaveAttribute('aria-pressed', 'false');
+    } finally {
+      await app.close();
+    }
+  });
+
+  test('looks only inside the folder the tree is focused on, and the chip widens it to the vault', async () => {
+    const { app, page, vault } = await launch('focused');
+    try {
+      await page.locator(`[data-testid="tree-directory"]${dataPath(path.join(vault, 'deep'))}`).click({ modifiers: ['Alt'] });
+      await expect(page.locator('[data-testid="tree-focusbar"]')).toBeVisible();
+      await page.getByTestId('rail-search').click();
+      await expect(page.getByTestId('search-scope-chip')).toHaveText('deep');
+      await page.getByTestId('search-input').fill('kestrel');
+      // Only beta, which is the one inside deep.
+      await expect(page.getByTestId('search-results')).toContainText('beta');
+      await expect(page.getByTestId('search-results')).not.toContainText('alpha');
+      await page.getByTestId('search-scope-chip').click();
+      await expect(page.getByTestId('search-scope-chip')).toHaveText('Whole vault');
+      await expect(page.getByTestId('search-results')).toContainText('alpha');
+      // The focus is still there to come back to.
+      await page.getByTestId('search-scope-chip').click();
+      await expect(page.getByTestId('search-scope-chip')).toHaveText('deep');
+      await expect(page.getByTestId('search-results')).not.toContainText('alpha');
     } finally {
       await app.close();
     }

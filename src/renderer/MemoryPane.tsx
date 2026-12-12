@@ -28,7 +28,7 @@ const rid = () => `memory-agents:${crypto.randomUUID()}`;
 /** Whoever brings no key: a lock left open, which is what that row grants. */
 function OpenLock() {
   return (
-    <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.4"
+    <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" style={{ strokeWidth: 'var(--icon-stroke)' }}
       strokeLinecap="round" strokeLinejoin="round">
       <rect x="3.5" y="7.5" width="9" height="6" rx="1.6" />
       <path d="M5.5 7.5V5.2a2.5 2.5 0 0 1 4.9-.7" />

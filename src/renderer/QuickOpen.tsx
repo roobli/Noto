@@ -141,7 +141,7 @@ export interface QuickOpenProps {
 /** The mark at the head of an action row: what it makes, or that it opens from elsewhere. */
 function ActionGlyph({ kind }: { kind: QuickAction['kind'] }) {
   return (
-    <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+    <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" style={{ strokeWidth: 'var(--icon-stroke)' }} strokeLinecap="round" strokeLinejoin="round">
       {kind === 'new-folder' ? (
         <>
           <path d="M1.75 4.25a1 1 0 0 1 1-1h3.1l1.5 1.5h5.9a1 1 0 0 1 1 1v6.5a1 1 0 0 1-1 1H2.75a1 1 0 0 1-1-1z" />
@@ -807,7 +807,7 @@ export function QuickOpen({
           {inPlaceOutline ? (
             <span className="quick-glass quick-hash-glyph" aria-hidden="true">#</span>
           ) : (
-            <svg className="quick-glass" viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
+            <svg className="quick-glass" viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" style={{ strokeWidth: 'var(--icon-stroke)' }} strokeLinecap="round" aria-hidden="true">
               <circle cx="7" cy="7" r="4.6" />
               <path d="M10.4 10.4 14 14" />
             </svg>

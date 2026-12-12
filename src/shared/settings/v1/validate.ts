@@ -8,6 +8,10 @@
  */
 
 import {
+  APP_ICONS,
+  APP_ICON_TILES,
+  type AppIconTileV1,
+  type AppIconV1,
   clampSetting,
   DEFAULT_SETTINGS,
   SHEET_WIDTHS,
@@ -284,6 +288,10 @@ export function coerceSettings(value: unknown): NotoSettingsV1 {
     checkUpdatesOnLaunch: typeof value.checkUpdatesOnLaunch === 'boolean'
       ? value.checkUpdatesOnLaunch
       : DEFAULT_SETTINGS.checkUpdatesOnLaunch,
+    appIcon: APP_ICONS.includes(value.appIcon as AppIconV1) ? value.appIcon as AppIconV1 : DEFAULT_SETTINGS.appIcon,
+    appIconTile: APP_ICON_TILES.includes(value.appIconTile as AppIconTileV1)
+      ? value.appIconTile as AppIconTileV1
+      : DEFAULT_SETTINGS.appIconTile,
     autoDownloadUpdates: typeof value.autoDownloadUpdates === 'boolean'
       ? value.autoDownloadUpdates
       : DEFAULT_SETTINGS.autoDownloadUpdates,
@@ -327,6 +335,8 @@ export function isSettingsWriteRequestV1(value: unknown): value is SettingsWrite
     if (key === 'customCssPath') return isCssPath(patch.customCssPath);
     if (key === 'imageDestination') return IMAGE_DESTINATIONS.includes(patch.imageDestination as ImageDestinationV1);
     if (key === 'imageCustomFolder') return isImageFolder(patch.imageCustomFolder);
+    if (key === 'appIcon') return APP_ICONS.includes(patch.appIcon as AppIconV1);
+    if (key === 'appIconTile') return APP_ICON_TILES.includes(patch.appIconTile as AppIconTileV1);
     if (key === 'updateChannel') {
       return UPDATE_CHANNEL_SETTINGS.includes(patch.updateChannel as UpdateChannelSettingV1);
     }
@@ -403,6 +413,8 @@ export function isSettingsReplyV1(value: unknown): value is SettingsReplyV1 {
     && isInfoTab(settings.infoTab)
     && UPDATE_CHANNEL_SETTINGS.includes(settings.updateChannel as UpdateChannelSettingV1)
     && typeof settings.checkUpdatesOnLaunch === 'boolean'
+    && APP_ICONS.includes(settings.appIcon as AppIconV1)
+    && APP_ICON_TILES.includes(settings.appIconTile as AppIconTileV1)
     && typeof settings.autoDownloadUpdates === 'boolean'
     && typeof settings.autoPair === 'boolean'
     && typeof settings.todoCheckTime === 'boolean'

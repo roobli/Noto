@@ -8,7 +8,25 @@
  * A unit test verifies that every non-role keyed menu command appears here.
  */
 
-export const GUIDE_EDITION = 13;
+export const GUIDE_EDITION = 14;
+
+/**
+ * The last guide edition each release shipped with, oldest first. An entry's
+ * `since` edition places it in a release; one past the last row is in the
+ * release being made. What's New, the dot on `?` and the website read this,
+ * so a feature is new once, in one place. Add a row when a version is tagged.
+ */
+export const GUIDE_RELEASES: ReadonlyArray<readonly [edition: number, version: string]> = [
+  [8, '0.1.0'],
+  [9, '0.1.1'],
+  [11, '0.1.2'],
+];
+
+/** The release an edition shipped in, or null while it is still to come. */
+export function releaseOfEdition(edition: number): string | null {
+  for (const [last, version] of GUIDE_RELEASES) if (edition <= last) return version;
+  return null;
+}
 
 /** What a Try It / Show Me button opens in the live window. */
 export type GuideTry =
@@ -693,6 +711,22 @@ export function guideChapters(mac: boolean): GuideChapter[] {
           keys: ['Shortcuts'],
           what: 'Click any rebindable key chip here or in Settings → Shortcuts to record a new key, swap it with another command, turn it off, or put it back to default.',
           since: 12,
+        },
+        {
+          id: 'about-noto',
+          title: 'About, updates and what is new',
+          commands: ['about', 'whats-new'],
+          aliases: ['copy-version-info', 'report-problem', 'open-source-licenses', 'keyboard-shortcuts'],
+          keys: ['Help menu'],
+          what: 'About says which build this is, whether a newer one is out, and its licence and components. Noto checks once a day and answers in the window when you ask; What’s New lists each release from this guide, and Copy Version Info is ready for a problem report.',
+          since: 14,
+        },
+        {
+          id: 'app-icon',
+          title: 'Choose the app icon',
+          keys: ['Settings → Appearance'],
+          what: 'The ribbon in ink and ember, indigo and coral, deep teal and sun, or a living gradient, on a light or dark tile or one that follows the theme. The Dock and the window take it at once.',
+          since: 14,
         },
         {
           id: 'vault-extras',

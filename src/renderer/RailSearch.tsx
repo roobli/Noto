@@ -22,7 +22,13 @@ export interface ContentResult {
 }
 
 export interface RailSearchProps {
-  readonly onSearch: (query: string, flags: SearchFlags) => Promise<ContentResult | null>;
+  readonly onSearch: (query: string, flags: SearchFlags, scope?: string) => Promise<ContentResult | null>;
+  /**
+   * The folder the tree is focused on, vault-relative, and whether the reader
+   * has widened past it. The same focus Quick Open and Changes follow, and the
+   * same switch (the chip, or Alt-Command-A) widens all of them.
+   */
+  readonly focus?: { readonly scope: string; readonly name: string; readonly wide: boolean; readonly onWide: (wide: boolean) => void } | null;
   /** Open a note at the first line the query matches on. */
   readonly onOpenMatch: (path: string, query: string) => void;
   /** The note in front, so its row reads as the one being looked at. */
@@ -36,9 +42,10 @@ const SETTLE_MS = 160;
 
 const EMPTY: ContentResult = { matches: [], truncated: false, timedOut: false, invalidPattern: false };
 
-export function RailSearch({ onSearch, onOpenMatch, currentPath, onClose }: RailSearchProps) {
+export function RailSearch({ onSearch, onOpenMatch, currentPath, onClose, focus = null }: RailSearchProps) {
   const [query, setQuery] = useState('');
   const [flags, setFlags] = useState<SearchFlags>(PLAIN_FLAGS);
+  const scope = focus && !focus.wide ? focus.scope : '';
   const [result, setResult] = useState<ContentResult>(EMPTY);
   const [searching, setSearching] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -54,7 +61,7 @@ export function RailSearch({ onSearch, onOpenMatch, currentPath, onClose }: Rail
     latest.current = ticket;
     setSearching(true);
     const timer = window.setTimeout(() => {
-      void onSearch(trimmed, flags).then((found) => {
+      void onSearch(trimmed, flags, scope).then((found) => {
         // A reply to an older query is thrown away: results have to belong
         // to what is in the field, not to what was in it a moment ago.
         if (latest.current !== ticket) return;
@@ -63,7 +70,7 @@ export function RailSearch({ onSearch, onOpenMatch, currentPath, onClose }: Rail
       });
     }, SETTLE_MS);
     return () => window.clearTimeout(timer);
-  }, [query, flags, onSearch]);
+  }, [query, flags, onSearch, scope]);
 
   const toggle = useCallback((key: keyof SearchFlags) => {
     setFlags((current) => ({ ...current, [key]: !current[key] }));
@@ -71,13 +78,13 @@ export function RailSearch({ onSearch, onOpenMatch, currentPath, onClose }: Rail
 
   const trimmed = query.trim();
   const status = trimmed.length === 0
-    ? 'Type to search inside every note.'
+    ? scope ? `Type to search inside the notes in ${focus!.name}.` : 'Type to search inside every note.'
     : result.invalidPattern
       ? 'That expression does not parse.'
       : searching && result.matches.length === 0
         ? 'Searching…'
         : result.matches.length === 0
-          ? result.timedOut ? 'That search took too long. Try a longer query.' : 'No note contains that.'
+          ? result.timedOut ? 'That search took too long. Try a longer query.' : scope ? `No note in ${focus!.name} contains that.` : 'No note contains that.'
           : null;
 
   return (
@@ -120,6 +127,15 @@ export function RailSearch({ onSearch, onOpenMatch, currentPath, onClose }: Rail
         </div>
       </div>
 
+      {focus && (
+        <p className="changes-scope" data-testid="search-scope">
+          <button type="button" className={focus.wide ? 'scope-chip is-whole' : 'scope-chip'} data-testid="search-scope-chip"
+            title={focus.wide ? `Back to ${focus.name}` : `${focus.scope}. Search the whole vault`}
+            onClick={() => focus.onWide(!focus.wide)}>
+            {focus.wide ? 'Whole vault' : focus.name}
+          </button>
+        </p>
+      )}
       {status !== null
         ? <p className="rail-empty" data-testid="search-status" aria-live="polite">{status}</p>
         : (

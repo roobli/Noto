@@ -7,13 +7,15 @@
  * slot, to be filled there rather than worked around here.
  */
 
+import { LAYERS_GLYPH } from '../../../../shared/brand/mark';
 import { createRoot } from 'react-dom/client';
 import type { TrustedPlugin } from '../index';
 import type { ShellContext } from '../../slots';
 import { ChangesPage } from './ChangesPage';
 
 /** A dot with a ring: something changed. Stroked like the rail's other icons. */
-const ICON = 'M8 2.75v3M8 10.25v3M8 10.25a2.25 2.25 0 1 0 0-4.5 2.25 2.25 0 0 0 0 4.5Z';
+/** Layers: two arches round a caret, one per version kept, the writing inside them (`src/shared/brand/mark.ts`). */
+const ICON = LAYERS_GLYPH;
 
 export class ChangesPlugin implements TrustedPlugin {
   /** Nothing in the editor: the page is all of it. */

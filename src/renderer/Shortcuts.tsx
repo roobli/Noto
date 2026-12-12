@@ -47,7 +47,10 @@ export interface ShortcutsProps {
   readonly disabledShortcuts?: readonly string[];
   readonly plugins?: readonly PluginHotkeySource[];
   readonly onKeyChange?: (change: KeyChange) => void;
-  /** Jump straight to the entry that owns this menu command id (from Settings → Shortcuts). */
+  /**
+   * Jump straight to the entry that owns this menu command id (from Settings →
+   * Shortcuts), or to an entry by its own id written `entry:<id>` (from What's New).
+   */
   readonly focusCommandId?: string | null;
   /** Open Settings → Shortcuts from a key popover's footer link. */
   readonly onOpenShortcutsSettings?: () => void;
@@ -75,6 +78,13 @@ const EDITING_CHORDS = new Set([
 
 const SIDE_STAGE_MIN_WIDTH = 820;
 
+/** The entry a jump names: `entry:<id>` by its id, anything else as a menu command. */
+function focusTarget(focus: string, mac: boolean): GuideEntry | null {
+  if (!focus.startsWith('entry:')) return guideEntryForCommand(focus, mac);
+  const id = focus.slice('entry:'.length);
+  return allGuideEntries(mac).find((entry) => entry.id === id) ?? null;
+}
+
 export function Shortcuts({
   mac,
   onClose,
@@ -94,7 +104,7 @@ export function Shortcuts({
   const [section, setSection] = useState(0);
   const [selectedKey, setSelectedKey] = useState<string>(() => {
     if (focusCommandId) {
-      const target = guideEntryForCommand(focusCommandId, mac);
+      const target = focusTarget(focusCommandId, mac);
       if (target) return target.id;
     }
     return 'table-enter';
@@ -138,7 +148,7 @@ export function Shortcuts({
   // Scroll the focused command's row into view when jumped here from Settings → Shortcuts.
   useEffect(() => {
     if (!focusCommandId) return;
-    const target = guideEntryForCommand(focusCommandId, mac);
+    const target = focusTarget(focusCommandId, mac);
     if (!target) return;
     setSelectedKey(target.id);
     window.requestAnimationFrame(() => {

@@ -1,7 +1,11 @@
 import { defineConfig } from 'vite';
+import { buildInfo } from './scripts/build-info.mjs';
 
 export default defineConfig({
-  define: { __NTO_PACKAGE_VARIANT__: JSON.stringify(process.env.NTO_PACKAGE_VARIANT ?? 'development') },
+  define: {
+    __NTO_PACKAGE_VARIANT__: JSON.stringify(process.env.NTO_PACKAGE_VARIANT ?? 'development'),
+    __NTO_BUILD__: JSON.stringify(buildInfo()),
+  },
   build: {
     outDir: '.vite/build',
     emptyOutDir: false,

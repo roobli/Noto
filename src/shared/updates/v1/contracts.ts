@@ -6,7 +6,9 @@
  * - `testing` — includes prereleases such as `v0.0.2-alpha.x` (opt-in).
  *
  * Default is stable. Alphas are never pushed at a reader who did not ask.
- * Checks are quiet: Settings shows status; nothing toasts on every launch.
+ * A check the reader asked for always answers, in the window. A launch or
+ * daily check that finds nothing says nothing; one that finds a build puts a
+ * chip in the title bar, and a card once per version.
  */
 
 export const NOTO_UPDATES_VERSION = 1 as const;
@@ -64,7 +66,17 @@ export interface UpdateStatusV1 {
    */
   readonly canAutoInstall: boolean;
   readonly packaged: boolean;
+  /** When the last check finished, as an ISO time; null before the first. */
+  readonly checkedAt: string | null;
+  /** Why the last check ran: the reader asked, the app opened, or a day passed. */
+  readonly reason: UpdateCheckReasonV1 | null;
 }
+
+export const UPDATE_CHECK_REASONS = ['manual', 'launch', 'daily'] as const;
+export type UpdateCheckReasonV1 = (typeof UPDATE_CHECK_REASONS)[number];
+
+/** How often a running app asks again. */
+export const UPDATE_CHECK_EVERY_MS = 24 * 60 * 60 * 1000;
 
 export interface UpdateRequestV1 {
   readonly version: typeof NOTO_UPDATES_VERSION;

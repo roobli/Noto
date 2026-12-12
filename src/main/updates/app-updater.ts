@@ -12,7 +12,7 @@
 import { app, shell, type BrowserWindow } from 'electron';
 import { autoUpdater } from 'electron-updater';
 import type { StructuredLogger } from '../logger';
-import type { UpdateChannelV1, UpdatePhaseV1, UpdateStatusV1 } from '../../shared/updates/v1/contracts';
+import type { UpdateChannelV1, UpdateCheckReasonV1, UpdatePhaseV1, UpdateStatusV1 } from '../../shared/updates/v1/contracts';
 import { NOTO_UPDATES_VERSION, UPDATE_CHANNELS, UPDATE_GITHUB } from '../../shared/updates/v1/contracts';
 import { canAutoInstall, SIGNED_BUILD_AUTO_INSTALL } from './install-policy';
 import { latestReleaseForChannel, preferredAssetUrl, type GithubReleaseSummary } from './github-releases';
@@ -31,6 +31,9 @@ export class AppUpdater {
   private available: GithubReleaseSummary | null = null;
   private problem = '';
   private configured = false;
+  private checkedAt: string | null = null;
+  private reason: UpdateCheckReasonV1 | null = null;
+  private daily: ReturnType<typeof setInterval> | null = null;
 
   constructor(private readonly options: AppUpdaterOptions) {}
 
@@ -54,15 +57,34 @@ export class AppUpdater {
     }
   }
 
-  async check(reason: 'manual' | 'launch'): Promise<UpdateStatusV1> {
+  /**
+   * Ask again every `every` milliseconds while the app runs, while `enabled`
+   * says so. A check already under way is not doubled.
+   */
+  every(every: number, enabled: () => boolean): void {
+    if (this.daily) clearInterval(this.daily);
+    this.daily = setInterval(() => {
+      if (!enabled() || this.phase === 'checking' || this.phase === 'downloading') return;
+      void this.check('daily').catch(() => undefined);
+    }, every);
+    this.daily.unref?.();
+  }
+
+  async check(reason: UpdateCheckReasonV1): Promise<UpdateStatusV1> {
     this.ensureConfigured();
     this.phase = 'checking';
     this.problem = '';
+    this.reason = reason;
     this.publish();
+    return this.ask(reason);
+  }
 
+  /** The network question; never throws, and stamps `checkedAt` before it says what it found. */
+  private async ask(reason: UpdateCheckReasonV1): Promise<UpdateStatusV1> {
     try {
       const channel = this.options.getChannel();
       const found = await latestReleaseForChannel(channel, app.getVersion());
+      this.checkedAt = new Date().toISOString();
       if (!found) {
         this.available = null;
         this.phase = 'up-to-date';
@@ -85,6 +107,7 @@ export class AppUpdater {
       }
       return this.snapshot();
     } catch (error) {
+      this.checkedAt = new Date().toISOString();
       this.phase = 'error';
       this.problem = error instanceof Error ? error.message.slice(0, 512) : 'Update check failed.';
       this.options.logger.log('update_check_failed', { reason, problem: this.problem });
@@ -208,6 +231,8 @@ export class AppUpdater {
       problem: this.problem,
       canAutoInstall: this.canAutoInstall(),
       packaged: app.isPackaged,
+      checkedAt: this.checkedAt,
+      reason: this.reason,
     };
   }
 

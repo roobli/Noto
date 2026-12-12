@@ -9,7 +9,15 @@
  * every window, and so the renderer never writes to disk directly.
  */
 
+import { MARK_TILES, MARK_WAYS, type MarkTile, type MarkWay } from '../../brand/mark';
+
 export const NOTO_SETTINGS_VERSION = 1 as const;
+
+/** The colourways and tiles the app icon can take (`src/shared/brand/mark.ts`). */
+export const APP_ICONS = MARK_WAYS;
+export type AppIconV1 = MarkWay;
+export const APP_ICON_TILES = MARK_TILES;
+export type AppIconTileV1 = MarkTile;
 
 export const SETTINGS_CHANNELS = {
   read: 'noto:v1:settings:read',
@@ -518,11 +526,21 @@ export interface NotoSettingsV1 {
    */
   readonly updateChannel: UpdateChannelSettingV1;
   /**
-   * Ask GitHub for a newer build when the app finishes launching.
+   * Ask GitHub for a newer build when the app finishes launching, and once a
+   * day while it runs.
    *
-   * Off by default. A quiet check: when nothing is new, nothing is shown.
+   * On for a new install; a settings file that already says off keeps it. A
+   * launch or daily check that finds nothing shows nothing; one that finds a
+   * build puts a chip in the title bar. Check for Updates always answers.
    */
   readonly checkUpdatesOnLaunch: boolean;
+  /**
+   * The app icon's colourway, in the Dock and on the window, and the mark
+   * drawn inside the app. Ink and ember is the one a build ships with.
+   */
+  readonly appIcon: AppIconV1;
+  /** The tile behind it: light, dark, or following the theme. */
+  readonly appIconTile: AppIconTileV1;
   /**
    * When a launch or manual check finds a build, download it without asking.
    *
@@ -605,7 +623,9 @@ export const DEFAULT_SETTINGS: NotoSettingsV1 = Object.freeze({
   infoTab: '',
   infoWidth: 320,
   updateChannel: 'stable',
-  checkUpdatesOnLaunch: false,
+  checkUpdatesOnLaunch: true,
+  appIcon: 'ink-ember',
+  appIconTile: 'light',
   autoDownloadUpdates: false,
 });
 

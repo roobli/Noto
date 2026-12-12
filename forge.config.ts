@@ -52,7 +52,7 @@ const config: ForgeConfig = {
       path.resolve(__dirname, 'node_modules/electron/dist/LICENSE'),
       path.resolve(__dirname, 'node_modules/electron/dist/LICENSES.chromium.html'),
     ],
-    // The two o's of the name, linked (`resources/icon/noto.svg`; `pnpm icons` draws the rest).
+    // The ribbon, the n turning over (`src/shared/brand/mark.ts` draws `resources/icon/noto.svg`; `pnpm icons` the rest).
     // No extension: the packager takes `.icns` on macOS and `.ico` on Windows.
     icon: path.resolve(__dirname, 'resources/icon/noto'),
     executableName: process.platform === 'linux' ? 'noto' : 'Noto',

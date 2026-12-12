@@ -98,11 +98,22 @@ import { RendererPluginClient } from './plugins/RendererPluginClient';
 import { PluginCenter } from './plugins/PluginCenter';
 import { createPluginSnapshotStream } from './plugins/plugin-snapshot-stream';
 import { restoreSettingsExitFocus, type PluginSnapshotAvailability } from './plugins/plugin-center-state';
+import { About, copyText, openLink, runtimeInfo, type AboutView } from './about/About';
+import { WhatsNew } from './about/WhatsNew';
+import { UpdateCard } from './about/UpdateCard';
+import { SheetBoundary } from './about/SheetBoundary';
+import { BrandMark, SeedHead, StepGlyph } from './brand/Brand';
+import { BUILD, problemReportUrl, versionInfo } from '../shared/build-info';
+import type { UpdateStatusV1 } from '../shared/updates/v1/contracts';
 
 const rid = (prefix: string) => `${prefix}:${crypto.randomUUID()}`;
 
 /** Where the edition of What Noto Can Do last opened is kept: a view of this machine's, nothing to sync. */
 const GUIDE_SEEN_KEY = 'noto.guide-seen';
+/** The newest build an update card has been shown for, so each is told once. */
+const UPDATE_TOLD_KEY = 'noto.update-told';
+/** The version that last ran, so the first launch of a new one opens What's New. */
+const LAST_VERSION_KEY = 'noto.last-version';
 
 /**
  * Why a picture was not added, said in words rather than as a code.
@@ -357,6 +368,13 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
   const [guideFocusCmd, setGuideFocusCmd] = useState<string | null>(null);
   /** Read-only Developer Console sheet (`Option+Cmd+I` / `Ctrl+Alt+I`). */
   const [debugConsole, setDebugConsole] = useState(false);
+  /** About Noto, at one of its views, or closed. */
+  const [aboutView, setAboutView] = useState<AboutView | null>(null);
+  const [whatsNew, setWhatsNew] = useState(false);
+  /** What the updater last said, and whether its card is up under the title bar. */
+  const [updateStatus, setUpdateStatus] = useState<UpdateStatusV1 | null>(null);
+  const [updateCard, setUpdateCard] = useState(false);
+  const updateSeenRef = useRef<{ checkedAt: string | null; told: string | null }>({ checkedAt: null, told: null });
   /**
    * The edition of What Noto Can Do last opened on this machine. Anyone who
    * has not opened it since the list became the guide saw the first; what
@@ -370,6 +388,53 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
     setGuideFocusCmd(null);
     setGuideSeen(GUIDE_EDITION);
     try { window.localStorage.setItem(GUIDE_SEEN_KEY, String(GUIDE_EDITION)); } catch { /* Shown again next time, which is harmless. */ }
+  }, []);
+
+  /**
+   * The updater's word, from main. A check the reader asked for always gets
+   * the card; one Noto ran by itself gets it only when it found a build, once
+   * per version, remembered so a restart does not say it again.
+   */
+  useEffect(() => {
+    try { updateSeenRef.current.told = window.localStorage.getItem(UPDATE_TOLD_KEY); } catch { /* Nothing told yet. */ }
+    const hear = (status: UpdateStatusV1) => {
+      setUpdateStatus(status);
+      const seen = updateSeenRef.current;
+      if (status.phase === 'checking') {
+        if (status.reason === 'manual') setUpdateCard(true);
+        return;
+      }
+      if (status.checkedAt === seen.checkedAt) return;
+      seen.checkedAt = status.checkedAt;
+      if (status.reason === 'manual') { setUpdateCard(true); return; }
+      if (status.phase === 'available' && status.availableVersion && status.availableVersion !== seen.told) {
+        seen.told = status.availableVersion;
+        try { window.localStorage.setItem(UPDATE_TOLD_KEY, status.availableVersion); } catch { /* Told again next time. */ }
+        setUpdateCard(true);
+      }
+    };
+    void window.notoUpdates.status({ version: 1, requestId: rid('update-status') }).then((reply) => {
+      if (!reply.ok) return;
+      updateSeenRef.current.checkedAt = reply.value.checkedAt;
+      setUpdateStatus(reply.value);
+    });
+    return window.notoUpdates.onChanged(hear);
+  }, []);
+
+  const updateCall = useCallback((what: 'check' | 'openRelease' | 'install') => {
+    void window.notoUpdates[what]({ version: 1, requestId: rid(`update-${what}`) }).then((reply) => {
+      if (reply.ok) setUpdateStatus(reply.value);
+    });
+  }, []);
+
+  /** The first launch of a version newer than the last one run opens What's New, once. */
+  useEffect(() => {
+    let last: string | null = null;
+    try {
+      last = window.localStorage.getItem(LAST_VERSION_KEY);
+      window.localStorage.setItem(LAST_VERSION_KEY, BUILD.version);
+    } catch { return; }
+    if (last !== null && last !== BUILD.version && BUILD.version !== '0.0.0') setWhatsNew(true);
   }, []);
   /** Typora's Insert Table dialog, open or not. */
   const [tableDialog, setTableDialog] = useState(false);
@@ -435,6 +500,9 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
    * switch, not a note's lease, so they are there with no note open.
    */
   const [slotState] = useState(() => new ShellState());
+  /** The tree's focus and whether the rail's views look past it, kept in step with the shell. */
+  const [railScope, setRailScope] = useState(() => slotState.host.scope());
+  useEffect(() => slotState.host.subscribe(() => setRailScope(slotState.host.scope())), [slotState]);
   const shellRunning = useRef(new Map<string, Disposer>());
   useEffect(() => {
     const enabled = new Set(pluginSnapshots.filter((snapshot) => snapshot.desiredEnabled).map((snapshot) => snapshot.id));
@@ -3335,6 +3403,26 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
         // The order is main's, so the tree has to ask again to see it.
         setTreeVersion((current) => ({ token: current.token + 1, only: null }));
         break;
+      case 'about':
+        setAboutView((current) => (current === 'about' ? null : 'about'));
+        break;
+      case 'open-source-licenses':
+        setAboutView('components');
+        break;
+      case 'whats-new':
+        setWhatsNew((open) => !open);
+        break;
+      case 'keyboard-shortcuts':
+        openSettings('shortcuts');
+        break;
+      case 'copy-version-info': {
+        void copyText(versionInfo(runtimeInfo()))
+          .then((done) => setLocalMessage(done ? 'Version info copied.' : 'Could not copy the version info. About Noto shows it to select.'));
+        break;
+      }
+      case 'report-problem':
+        openLink(problemReportUrl(versionInfo(runtimeInfo())));
+        break;
       case 'shortcuts':
         setPrefs((current) => ({ ...current, open: false }));
         setQuickOpen((current) => ({ ...current, open: false }));
@@ -3362,8 +3450,8 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
         slotState.host.setScopeWide(!scope.wide);
         window.dispatchEvent(new CustomEvent('noto:notice', {
           detail: scope.wide
-            ? `Changes is back inside ${scope.focus.split(/[\\/]/).filter(Boolean).pop() ?? scope.focus}.`
-            : 'Changes lists the whole vault. The tree keeps its focus.',
+            ? `Changes and Search in Notes are back inside ${scope.focus.split(/[\\/]/).filter(Boolean).pop() ?? scope.focus}.`
+            : 'Changes and Search in Notes look at the whole vault. The tree keeps its focus.',
         }));
         break;
       }
@@ -3675,6 +3763,15 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
             open={rail.open}
             search={{
               onSearch: searchContent,
+              focus: folder.root && railScope.focus && railScope.focus.startsWith(folder.root)
+                && railScope.focus.length > folder.root.length
+                ? {
+                    scope: railScope.focus.slice(folder.root.length).replace(/^[\\/]+/, '').replace(/\\/g, '/'),
+                    name: railScope.focus.split(/[\\/]/).filter(Boolean).pop() ?? railScope.focus,
+                    wide: railScope.wide,
+                    onWide: (wide: boolean) => slotState.host.setScopeWide(wide),
+                  }
+                : null,
               onOpenMatch: (...match: Parameters<typeof openMatch>) => { putOverlayRailAway(); return openMatch(...match); },
               currentPath: active?.opened.path ?? null,
               onClose: () => setRail({ open: true, view: 'files', returnView: null }),
@@ -3787,6 +3884,14 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
         <div className="title-actions">
           {/* What Noto can do, a press away rather than only in the Help menu,
               with a dot while it holds something not yet seen. */}
+          {/* A newer build, found by a check: the step, and its version. */}
+          {(updateStatus?.phase === 'available' || updateStatus?.phase === 'downloaded') && updateStatus.availableVersion && (
+            <button type="button" className="update-chip" data-testid="update-chip"
+              aria-expanded={updateCard} title={`Noto ${updateStatus.availableVersion} is out`}
+              onClick={() => setUpdateCard((open) => !open)}>
+              <StepGlyph />{updateStatus.availableVersion}
+            </button>
+          )}
           <button type="button" className={guideSeen < GUIDE_EDITION ? 'icon-button guide-toggle has-news' : 'icon-button guide-toggle'}
             data-testid="guide-toggle" aria-expanded={shortcuts}
             aria-label={guideSeen < GUIDE_EDITION ? 'What Noto can do, with new things' : 'What Noto can do'}
@@ -3825,6 +3930,12 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
           )}
         </div>
       </header>
+      {updateCard && updateStatus && aboutView === null && (
+        <SheetBoundary name="The update card" onFault={() => setUpdateCard(false)}>
+          <UpdateCard status={updateStatus} onClose={() => setUpdateCard(false)} onCheck={() => updateCall('check')}
+            onDownload={() => updateCall('openRelease')} onInstall={() => updateCall('install')} />
+        </SheetBoundary>
+      )}
 
       <Settings
         mac={platform === 'darwin'}
@@ -3873,6 +3984,20 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
           onOpenShortcutsSettings={() => openSettings('shortcuts')}
           unavailable={(action) => tryNeeds(action, { folder: folder.root !== null, note: active !== null })} />}
         {debugConsole && <DebugConsole sheet={sheetWidth} onClose={() => setDebugConsole(false)} />}
+        {aboutView && (
+          <SheetBoundary name="About Noto" onFault={() => setAboutView(null)}>
+            <About view={aboutView} way={settings.appIcon} night={theme === 'dark'} status={updateStatus}
+              onView={setAboutView} onClose={() => setAboutView(null)} onCheck={() => updateCall('check')}
+              onDownload={() => updateCall('openRelease')} onInstall={() => updateCall('install')}
+              onWhatsNew={() => { setAboutView(null); setWhatsNew(true); }} />
+          </SheetBoundary>
+        )}
+        {whatsNew && (
+          <SheetBoundary name="What's New" onFault={() => setWhatsNew(false)}>
+            <WhatsNew mac={platform === 'darwin'} onClose={() => setWhatsNew(false)}
+              onShowMe={(entryId) => { setWhatsNew(false); setGuideFocusCmd(`entry:${entryId}`); setShortcuts(true); }} />
+          </SheetBoundary>
+        )}
         {leaveAsk && <LeaveUnsavedDialog name={leaveAsk.name} onChoose={leaveAsk.answer} />}
         {reloadConfirm && (
           <ReloadConfirmDialog
@@ -4083,7 +4208,7 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
           {document || codeView
             ? null
             : state === 'Opening'
-              ? <div className="opening-state">Starting…</div>
+              ? <div className="opening-state"><SeedHead count={21} size={28} growing />Starting…</div>
               : folder.root !== null
                 ? <FolderEmptyState
                     name={folder.name ?? folder.root}
@@ -4098,6 +4223,7 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
                     newNoteKey={keyLabel(commandChord('new-file', 'Mod+N'))}
                   />
               : <section className="empty-state" data-testid="empty-state">
+                  <BrandMark way={settings.appIcon} night={theme === 'dark'} size={76} motion="once" className="empty-mark" label="Noto" />
                   <p className="empty-lead">Open a folder or a file.</p>
                   <div className="empty-actions">
                     <button type="button" className="primary" data-testid="empty-open-folder"

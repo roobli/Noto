@@ -883,4 +883,15 @@ contextBridge.exposeInMainWorld('notoUpdates', updatesApi);
  */
 contextBridge.exposeInMainWorld('notoPlatform', Object.freeze({
   home: process.env.HOME ?? process.env.USERPROFILE ?? '',
+  /*
+   * What a problem report and About need to say which build this is running
+   * on. Versions and the system name, nothing about the reader.
+   */
+  runtime: Object.freeze({
+    platform: process.platform,
+    arch: process.arch,
+    os: typeof process.getSystemVersion === 'function' ? process.getSystemVersion() : '',
+    electron: process.versions.electron ?? '',
+    chrome: process.versions.chrome ?? '',
+  }),
 }));

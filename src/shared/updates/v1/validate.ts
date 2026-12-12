@@ -1,6 +1,7 @@
 import {
   NOTO_UPDATES_VERSION,
   UPDATE_CHANNEL_VALUES,
+  UPDATE_CHECK_REASONS,
   type UpdateChannelV1,
   type UpdatePhaseV1,
   type UpdateRequestV1,
@@ -37,7 +38,9 @@ export function isUpdateStatusV1(value: unknown): value is UpdateStatusV1 {
       || (typeof value.releaseUrl === 'string' && value.releaseUrl.length <= 512))
     && typeof value.problem === 'string' && value.problem.length <= 512
     && typeof value.canAutoInstall === 'boolean'
-    && typeof value.packaged === 'boolean';
+    && typeof value.packaged === 'boolean'
+    && (value.checkedAt === null || (typeof value.checkedAt === 'string' && value.checkedAt.length <= 40))
+    && (value.reason === null || (UPDATE_CHECK_REASONS as readonly unknown[]).includes(value.reason));
 }
 
 export function isUpdateResultV1(
