@@ -76,6 +76,17 @@ How releases are made, and what each channel receives, is in
 
 ### Changed
 
+- **Changes and the diff view choose like the rest of Noto.** A choice of
+  view is a row of words, the one in front underlined by the guide's ember
+  pen line, in place of a grey segmented track, boxed buttons and a second
+  segmented control; filters are quiet words with their counts. The axis
+  says Commits. The commit card says where the commit stands (3 of 128),
+  steps either way, lists the commits round it to go to by name, and shows
+  the message as written (subject, then the body with its own line breaks,
+  folded after three lines), with when, who, merge or first commit, and a
+  hash that copies. The diff's heads read Before and After with the hash in
+  git's own case.
+
 - **Updates are checked, and the check answers.** A new install asks GitHub
   when Noto opens and once a day after; a settings file that already says
   off keeps it. A check that finds a build puts a chip with the step and the
