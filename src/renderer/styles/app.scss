@@ -60,6 +60,17 @@ body {
   /* One step of a drawing in the guide (a row lifting, a line flying into a
      cell): slow enough to follow with the eye, which is the drawing's job. */
   --motion-sketch: 400ms;
+  /* Noto's mark breathing in About (one slow sway of the ribbon's turn), and
+     the single turn it makes as the empty window opens. */
+  --motion-ribbon: 6500ms;
+  --motion-ribbon-once: 2400ms;
+  /* Seeds growing outward while something is under way: one wave, and the
+     step from one seed to the next, so the wave moves from the heart out. */
+  --motion-seeds: 2400ms;
+  --motion-seed-step: 60ms;
+  /* Every line icon in the window is drawn at one weight, with round ends,
+     the weight and the ends of the mark's companions. */
+  --icon-stroke: 1.5;
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   /* For a line that fills while something waits (a folder about to open
      under a drag): even, so the time it shows is the time it takes. */
@@ -349,7 +360,7 @@ button:disabled { color: var(--muted); opacity: 0.7; }
    faded rather than hidden when there is nowhere to go, so the pair keeps its
    place and the eye learns where it is. */
 .title-nav:disabled { opacity: 0.32; }
-.title-nav svg { width: 14px; height: 14px; stroke-width: 1.5; }
+.title-nav svg { width: 14px; height: 14px; stroke-width: var(--icon-stroke); }
 
 /* Read as punctuation on the name rather than as a control, because that is
    what it is: a statement, not something to click. */
@@ -436,7 +447,7 @@ button:disabled { color: var(--muted); opacity: 0.7; }
   stroke: currentColor;
   stroke-linecap: round;
   stroke-linejoin: round;
-  stroke-width: 1.3;
+  stroke-width: var(--icon-stroke);
 }
 
 /* Rail
@@ -587,6 +598,309 @@ button:disabled { color: var(--muted); opacity: 0.7; }
 .rail-plugin-page { min-height: 100%; }
 
 /* Changes: a line saying what kind of changes, then the tree. */
+/* The folder Changes is narrowed to, or the whole vault: Quick Open's own scope chip. */
+.changes-scope {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 8px 6px;
+  font: 400 11.5px/1.4 tokens.$ui;
+  color: var(--muted);
+
+  span { white-space: nowrap; }
+}
+
+.scope-chip {
+  min-width: 0;
+  max-width: 180px;
+  overflow: hidden;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  padding: 1px 9px;
+  color: var(--accent);
+  font: 400 12px/1.4 tokens.$ui;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  cursor: pointer;
+
+  &.is-whole { background: none; border: 1px dashed var(--line-strong); color: var(--muted); }
+}
+
+/* Tabs: a few words to choose a view by. The one in front is in ink, with
+   the guide's pen line under it (the same double-traced ember stroke that
+   underlines Noto's name in About), drawn in from the left as it is chosen.
+   No track, no raised segment: a choice of view in Noto reads like words on
+   the page, not like a form control. Changes, and the diff's scopes and
+   layout, use it. */
+.noto-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 16px;
+}
+
+.noto-tab {
+  position: relative;
+  padding: 3px 0 6px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: 500 12.5px/1.3 tokens.$ui;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color var(--motion-fast) var(--ease-out);
+
+  &::after {
+    content: '';
+    position: absolute;
+    right: -3px;
+    bottom: 0;
+    left: -3px;
+    height: 6px;
+    background: var(--accent);
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 6' preserveAspectRatio='none'%3E%3Cpath d='M1.5 3.5Q28 2.1 52 3.1T98.5 2.7' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round'/%3E%3Cpath d='M4 4.7Q36 3.6 66 4.3T96.5 4' fill='none' stroke='%23000' stroke-opacity='.45' stroke-width='1' stroke-linecap='round'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 6' preserveAspectRatio='none'%3E%3Cpath d='M1.5 3.5Q28 2.1 52 3.1T98.5 2.7' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round'/%3E%3Cpath d='M4 4.7Q36 3.6 66 4.3T96.5 4' fill='none' stroke='%23000' stroke-opacity='.45' stroke-width='1' stroke-linecap='round'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+    clip-path: inset(0 100% 0 0);
+    transition: clip-path var(--motion-medium) var(--ease-out);
+  }
+  &:hover:not(:disabled) { color: var(--ink); }
+  &[aria-pressed='true'], &[aria-selected='true'] { color: var(--ink-strong); }
+  &[aria-pressed='true']::after, &[aria-selected='true']::after { clip-path: inset(0 0 0 0); }
+  /* A soft halo: the pen line already says which is chosen, so focus need not shout. */
+  &:focus-visible { outline: none; border-radius: 4px; box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus) 30%, transparent); }
+  &:disabled { opacity: 0.45; cursor: default; }
+}
+
+/* Filters inside one view: quiet words with their counts, the chosen one on a wash of ink. */
+.noto-filters { display: flex; flex-wrap: wrap; gap: 4px; }
+
+.noto-filter {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  padding: 2px 9px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--muted);
+  font: 400 12px/1.4 tokens.$ui;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out);
+
+  &:hover { color: var(--ink); }
+  &[aria-pressed='true'] { background: color-mix(in srgb, var(--ink) 7%, transparent); color: var(--ink-strong); }
+  &:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+}
+
+.noto-count { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+
+/* Changes: the two questions, then the filters or the commit. */
+.changes-axis { margin: 2px 12px 8px; }
+.changes-sub { margin: 0 8px 8px; }
+
+/* The commit Changes is on. Its message as written: the subject, then the
+   body with its own line breaks, folded after three lines. */
+.commit-card {
+  margin: 0 8px 10px;
+  padding: 6px 12px 10px;
+  border: 1px solid var(--hairline);
+  border-radius: 10px;
+  background: var(--paper);
+  font: 400 12px/1.5 tokens.$ui;
+}
+
+/* Another commit on its way: this one stays, a shade quieter, so the card does not jump. */
+.commit-card.is-pending > :not(.commit-nav) { opacity: 0.55; transition: opacity var(--motion-fast) var(--ease-out); }
+
+.commit-nav {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) 24px;
+  align-items: center;
+  margin: 0 -8px 4px;
+}
+
+.commit-step { width: 24px; height: 24px; }
+.commit-step[aria-disabled='true'] { opacity: 0.35; cursor: default; }
+.commit-step .glyph { width: 14px; height: 14px; }
+
+.commit-position {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  margin: 0 auto;
+  padding: 2px 8px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--muted);
+  font: 500 11.5px/1.4 tokens.$ui;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+
+  &:hover, &[aria-expanded='true'] { background: color-mix(in srgb, var(--ink) 6%, transparent); color: var(--ink); }
+  &:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+}
+
+.commit-where { overflow: hidden; text-overflow: ellipsis; }
+.commit-caret { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: var(--icon-stroke); stroke-linecap: round; stroke-linejoin: round; }
+
+.commit-subject {
+  display: -webkit-box;
+  margin: 2px 0 0;
+  overflow: hidden;
+  color: var(--ink-strong);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+/* `fix:` and `feat(tree):` stay in the text, a shade lighter, so the words after them lead. */
+.commit-prefix { color: var(--muted); font-weight: 400; }
+
+.commit-body {
+  margin-top: 6px;
+
+  p {
+    margin: 0;
+    color: var(--ink);
+    font-size: 12px;
+    line-height: 1.5;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  &.is-folded p {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+  }
+}
+
+.commit-body-toggle {
+  margin-top: 2px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: 400 11.5px tokens.$ui;
+  cursor: pointer;
+
+  &:hover { text-decoration: underline; text-underline-offset: 2px; }
+}
+
+.commit-meta {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 10px;
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 11.5px;
+
+  time { font-variant-numeric: tabular-nums; }
+}
+
+.commit-who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.commit-hash {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: 400 11.5px tokens.$mono;
+  cursor: copy;
+
+  &:hover { color: var(--accent); }
+}
+
+.commit-tag {
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+  font-size: 11px;
+}
+
+/* The commits round this one, to go to by name. */
+.commit-list {
+  max-height: 240px;
+  margin: 0 -6px 8px;
+  padding: 4px;
+  overflow: auto;
+  border-radius: 8px;
+  background: var(--raised);
+  list-style: none;
+}
+
+.commit-list-row {
+  display: grid;
+  grid-template-columns: 8px minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--ink);
+  font: 400 12px/1.4 tokens.$ui;
+  text-align: left;
+  cursor: pointer;
+
+  i { width: 5px; height: 5px; border-radius: 50%; translate: 0 -1px; }
+  &.is-current { color: var(--ink-strong); }
+  &.is-current i { background: var(--accent); }
+  &:hover, &:focus-visible { background: color-mix(in srgb, var(--ink) 6%, transparent); outline: none; }
+}
+
+.commit-list-subject { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.commit-list-when { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+.commit-list-more {
+  width: 100%;
+  padding: 3px 8px 3px 24px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--muted);
+  font: 400 11.5px tokens.$ui;
+  text-align: left;
+  cursor: pointer;
+
+  &:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); color: var(--ink); }
+}
+
+.changes-stat {
+  flex: 0 0 auto;
+  margin-left: auto;
+  padding-left: 6px;
+  color: var(--muted);
+  font: 400 11px tokens.$mono;
+  white-space: nowrap;
+
+  .is-added { color: var(--success); }
+  .is-removed { color: var(--danger); margin-left: 4px; }
+}
+
+/* Part staged, part not: the changed mark, half filled. */
+.changes-half-mark {
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  margin: 0 4px 0 6px;
+  border: 1.5px solid var(--git-changed);
+  border-radius: 50%;
+  background: linear-gradient(90deg, var(--git-changed) 50%, transparent 50%);
+}
+
 .changes-summary {
   margin: 2px 0 6px;
   color: var(--muted);
@@ -2353,6 +2667,11 @@ section.plugin-group > .plugin-market-row.is-set-aside {
 .file-truth-alert p { margin: 6px 0 0; max-width: 78ch; overflow-wrap: anywhere; }
 .file-truth-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .file-truth-actions button { min-height: 32px; }
+/* Letting go of a note is set apart at the end, in the danger ink. */
+.file-truth-actions .is-primary { background: var(--accent); color: var(--paper); border-color: transparent; }
+.file-truth-actions .is-discard { margin-left: auto; color: var(--danger); }
+/* The note's name while its file is gone from disk. */
+strong.is-gone { color: var(--muted); font-weight: inherit; text-decoration: line-through; text-decoration-thickness: 1px; }
 .alert-recovery-failed, .alert-cleanup-failed, .alert-save-failed { border-left-color: var(--danger); }
 
 /* Status line
@@ -2763,7 +3082,7 @@ section.plugin-group > .plugin-market-row.is-set-aside {
   transform: translateX(calc(var(--swipe-from, -1) * (1 - var(--swipe-progress, 0)) * 24px));
   transition: background-color var(--motion-micro) var(--ease-out), color var(--motion-micro) var(--ease-out);
 
-  svg { width: 16px; height: 16px; fill: none; stroke: currentcolor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+  svg { width: 16px; height: 16px; fill: none; stroke: currentcolor; stroke-width: var(--icon-stroke); stroke-linecap: round; stroke-linejoin: round; }
   &[data-state='done'] { border-color: transparent; background: var(--accent); color: var(--paper); }
   /* Once the swipe has settled: a short fade, not a hold (`CUE_FADE_MS`). */
   &[data-leaving] { opacity: 0; transition: opacity var(--motion-default) var(--ease-out); }
@@ -3205,6 +3524,8 @@ section.plugin-group > .plugin-market-row.is-set-aside {
 
 /* The folder the search is narrowed to, which is left by pressing it or by
    backspacing out of an empty box. */
+.quick-scope.is-whole { background: none; border: 1px dashed var(--line-strong); color: var(--muted); }
+
 .quick-scope {
   flex: 0 0 auto;
   max-width: 240px;
@@ -3707,7 +4028,7 @@ section.plugin-group > .plugin-market-row.is-set-aside {
   .command-palette-scrim, .quick-outline-scrim, .quick-outline, .quick-scrim, .quick-open,
   .table-dialog-scrim, .table-dialog, .reload-confirm-scrim, .reload-confirm, .shortcuts,
   .debug-console, .noto-git-popover, .tag-browser-scrim, .tag-browser, .outline-spine-card,
-  .noto-diagram-lightbox
+  .noto-diagram-lightbox, .about-sheet, .update-card
 ) {
   animation: none;
 }
@@ -3730,6 +4051,9 @@ section.plugin-group > .plugin-market-row.is-set-aside {
   }
   /* Quick Open's search line stands still at full width: the head still says a search is running. */
   @keyframes quick-sweep { from { opacity: 0.45; } to { opacity: 0.45; } }
+  /* Seeds still breathe, without growing: the head still says something is under way. */
+  @keyframes noto-seed { 0%, 100% { opacity: 0.2; } 40%, 60% { opacity: 0.85; } }
+  @keyframes about-pen { from { stroke-dashoffset: 0; } to { stroke-dashoffset: 0; } }
   .quick-searching::after { width: 100%; }
 }
 
@@ -5392,31 +5716,7 @@ section.plugin-group > .plugin-market-row.is-set-aside {
 }
 
 /* One control with three positions, the chosen one lifted onto the paper. */
-.diff-layouts {
-  display: flex;
-  gap: 2px;
-  padding: 2px;
-  border-radius: 6px;
-  background: var(--raised);
-}
-
-.diff-layouts .diff-layout {
-  min-height: 24px;
-  padding: 2px 10px;
-  border: 0;
-  border-radius: 4px;
-  background: none;
-  color: var(--muted);
-  font-size: 12px;
-  cursor: pointer;
-
-  &:hover { background: none; color: var(--ink); }
-  &[aria-pressed='true'] {
-    background: var(--paper);
-    color: var(--ink);
-    box-shadow: 0 0 0 1px var(--hairline), 0 1px 2px color-mix(in srgb, var(--shadow) 8%, transparent);
-  }
-}
+.diff-layouts { gap: 4px 14px; }
 
 .diff-scroll {
   flex: 1 1 auto;
@@ -5516,9 +5816,7 @@ section.plugin-group > .plugin-market-row.is-set-aside {
   border-bottom: 1px solid var(--hairline);
   background: var(--paper);
   color: var(--muted);
-  font-size: 11px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  font-size: 11.5px;
 
   > span { padding: 7px 0 6px 24px; }
 }
@@ -5554,9 +5852,7 @@ section.plugin-group > .plugin-market-row.is-set-aside {
   padding: 7px 24px 6px;
   border-bottom: 1px solid color-mix(in srgb, var(--hairline) 60%, transparent);
   color: var(--muted);
-  font-size: 11px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  font-size: 11.5px;
 }
 
 /* Where the other pane has a block this one does not. */
@@ -5717,8 +6013,9 @@ section.plugin-group > .plugin-market-row.is-set-aside {
   height: 13px;
   fill: none;
   stroke: currentColor;
+  stroke-linecap: round;
   stroke-linejoin: round;
-  stroke-width: 1.2;
+  stroke-width: var(--icon-stroke);
 }
 
 .info-folder::after { content: '\00b7'; margin-left: 6px; }
@@ -5951,7 +6248,8 @@ section.plugin-group > .plugin-market-row.is-set-aside {
   margin: 0 5px -2px 0;
   fill: none;
   stroke: var(--muted);
-  stroke-width: 1.25;
+  stroke-width: var(--icon-stroke);
+  stroke-linecap: round;
   stroke-linejoin: round;
 }
 
@@ -5971,7 +6269,7 @@ section.plugin-group > .plugin-market-row.is-set-aside {
   font: 500 11.5px/16px tokens.$ui;
   cursor: pointer;
 
-  svg { flex: 0 0 auto; width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+  svg { flex: 0 0 auto; width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: var(--icon-stroke); stroke-linecap: round; stroke-linejoin: round; }
   span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   &:hover { background: var(--raised); color: var(--ink); }
   &:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
@@ -6239,16 +6537,22 @@ section.plugin-group > .plugin-market-row.is-set-aside {
   .diff-summary { flex: 0 100 auto; min-width: 0; }
 }
 
-.diff-layouts .diff-layout { white-space: nowrap; }
 
 .diff-actions {
   display: flex;
   flex: 0 0 auto;
   flex-wrap: wrap;
-  gap: 6px;
-  padding: 6px 10px 7px 20px;
+  align-items: center;
+  gap: 6px 20px;
+  padding: 5px 12px 4px 20px;
   border-bottom: 1px solid var(--hairline);
 }
+
+/* Older and newer either side of where the version stands. */
+.diff-steps { display: inline-flex; align-items: center; gap: 2px; }
+.diff-step { width: 24px; height: 24px; }
+.diff-step .glyph { width: 14px; height: 14px; }
+.diff-position { padding: 0 4px; color: var(--muted); font: 500 11.5px tokens.$ui; font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 .diff-action {
   min-height: 24px;
@@ -6264,6 +6568,7 @@ section.plugin-group > .plugin-market-row.is-set-aside {
   &:hover:not(:disabled) { background: var(--raised); }
   &:disabled { color: var(--muted); cursor: default; opacity: 0.6; }
   &:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+  &.is-pressed { background: var(--surface-active); border-color: var(--line-strong); color: var(--ink-strong); }
 }
 
 /* Related and Activity: notes worth having in mind, each with why. */
@@ -6824,4 +7129,405 @@ button.memory-more {
   font: inherit;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+/* Noto's mark and its companions
+   -------------------------------------------------------------------------
+   The ribbon (the n turning over), the step, seeds and layers
+   (`src/shared/brand/mark.ts`, `brand/Brand.tsx`). One language: round ends,
+   one stroke weight, ink with the accent where something is new or alive. */
+.brand-mark { display: block; flex: none; }
+
+.glyph {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: var(--icon-stroke);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.seed-head { display: block; flex: none; overflow: visible; }
+.seed-head .seed {
+  fill: color-mix(in srgb, var(--ink) 34%, var(--paper));
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.seed-head .seed.is-lit { fill: var(--accent); }
+.seed-head.is-growing .seed {
+  fill: var(--ink);
+  animation: noto-seed var(--motion-seeds) var(--ease-in-out) infinite both;
+  animation-delay: calc(var(--i) * var(--motion-seed-step));
+}
+@keyframes noto-seed {
+  0% { opacity: 0.12; scale: 0.35; }
+  35%, 60% { opacity: 0.88; scale: 1; }
+  100% { opacity: 0.12; scale: 0.35; }
+}
+
+.opening-state { display: flex; align-items: center; gap: 12px; }
+.empty-state .empty-mark { margin-bottom: 6px; }
+.empty-state .empty-seeds { margin-bottom: 2px; }
+
+/* About, What's New
+   ------------------------------------------------------------------------- */
+.about-sheet {
+  animation: noto-arrive var(--motion-default) var(--ease-out);
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  flex: none;
+  width: min(560px, calc(100vw - 32px));
+  max-height: var(--sheet-height-mid);
+  border: 1px solid var(--hairline);
+  border-radius: var(--sheet-radius);
+  background: var(--overlay);
+  box-shadow: var(--sheet-shadow);
+  font-family: tokens.$ui;
+  overflow: hidden;
+  outline: none;
+}
+.news-sheet { width: min(680px, calc(100vw - 32px)); height: var(--sheet-height-mid); }
+
+.about-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 6px 10px 6px 18px;
+  border-bottom: 1px solid var(--hairline);
+
+  h2 { flex: 1; margin: 0; color: var(--ink-strong); font-size: 13.5px; font-weight: 600; }
+}
+.about-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 6px 2px 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+
+  svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: var(--icon-stroke); stroke-linecap: round; stroke-linejoin: round; }
+  &:hover { color: var(--ink); }
+}
+.about-body { padding: 20px 22px 18px; overflow: auto; color: var(--ink); font-size: 13px; }
+
+/* The name, the version and the build share one left edge; the tile is as
+   tall as the three lines together, so its top and bottom meet theirs. */
+.about-top { display: grid; grid-template-columns: 72px minmax(0, 1fr); column-gap: 18px; align-items: center; }
+.about-tile {
+  display: grid;
+  place-items: center;
+  width: 72px;
+  height: 72px;
+  border-radius: 17px;
+  box-shadow:
+    inset 0 0 0 1px var(--hairline),
+    0 2px 8px color-mix(in srgb, var(--shadow) 14%, transparent);
+}
+.about-words { display: grid; row-gap: 3px; justify-items: start; min-width: 0; }
+.about-name {
+  position: relative;
+  color: var(--ink-strong);
+  font-family: tokens.$prose;
+  font-size: 28px;
+  font-weight: 600;
+  line-height: 32px;
+  letter-spacing: -0.01em;
+
+  svg { position: absolute; left: 0; bottom: -6px; width: 100%; height: 10px; overflow: visible; }
+  path {
+    vector-effect: non-scaling-stroke;
+    stroke-dasharray: 1;
+    stroke-dashoffset: 1;
+    animation: about-pen var(--motion-sketch) var(--ease-out) forwards;
+  }
+  path.is-second { animation-delay: var(--motion-fast); }
+}
+@keyframes about-pen { to { stroke-dashoffset: 0; } }
+.about-version { margin-top: 8px; color: var(--ink-strong); font-size: 15px; font-weight: 500; line-height: 20px; }
+.about-build {
+  color: var(--muted);
+  font-family: tokens.$mono;
+  font-size: 12px;
+  line-height: 16px;
+
+  b { color: var(--ink); font-weight: 500; }
+}
+
+.about-update {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin: 18px 0 12px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--raised);
+  font-size: 12.5px;
+
+  > i { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
+  &.is-latest > i { background: var(--success); }
+  &.is-available > i { background: var(--accent); }
+  &.is-problem > i { background: var(--danger); }
+  b { color: var(--ink-strong); font-weight: 600; }
+}
+.about-link-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+/* The secondary button the empty page uses: a hairline, a small radius. */
+.about-buttons button, .news-show, .update-card-actions button {
+  padding: 5px 12px;
+  border: 1px solid var(--hairline);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+
+  &:hover:not(:disabled) { background: var(--raised); }
+  &:disabled { opacity: 0.5; cursor: default; }
+  &.primary { border-color: var(--ink); background: var(--ink); color: var(--paper); }
+  &.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--ink) 82%, var(--paper)); }
+}
+.about-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.about-copy-failed { margin: 10px 0 0; color: var(--muted); font-size: 12px; }
+.about-copied {
+  margin: 10px 0 0;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--code-fill);
+  color: var(--ink);
+  font: 11.5px/1.6 tokens.$mono;
+  white-space: pre-wrap;
+}
+.about-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--hairline);
+}
+.about-links button, .about-legal button {
+  padding: 0;
+  border: 0;
+  border-bottom: 1px solid var(--line-strong);
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+
+  &:hover { border-color: var(--accent); color: var(--accent); }
+}
+.about-legal {
+  margin-top: 14px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.55;
+
+  p { margin: 0 0 6px; }
+}
+.about-license-lead { margin: 0 0 12px; color: var(--ink); font-size: 12.5px; line-height: 1.55; }
+.about-license-text { margin: 0; color: var(--ink); font: 12px/1.6 tokens.$mono; white-space: pre-wrap; }
+.about-inventory-head input { width: 100%; }
+.about-licence-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 10px 0;
+
+  button {
+    padding: 1px 10px;
+    border: 1px solid var(--hairline);
+    border-radius: 999px;
+    background: var(--paper);
+    color: var(--muted);
+    font: 11.5px tokens.$ui;
+    cursor: pointer;
+  }
+  button span { margin-left: 3px; font-variant-numeric: tabular-nums; opacity: 0.7; }
+  button[aria-pressed='true'] {
+    border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+    background: color-mix(in srgb, var(--accent) 8%, transparent);
+    color: var(--accent);
+  }
+}
+.about-inventory {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto 7.5em;
+    align-items: baseline;
+    gap: 12px;
+    padding: 5px 2px;
+    border-bottom: 1px solid var(--hairline);
+    font-size: 12.5px;
+  }
+  li.about-inventory-more { display: block; color: var(--muted); font-size: 12px; }
+}
+.about-package {
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+button.about-package { cursor: pointer; }
+button.about-package:hover { color: var(--accent); }
+.about-package-version { color: var(--muted); font: 11.5px tokens.$mono; }
+.about-package-licence { color: var(--ink); font-size: 11.5px; }
+.about-wait { margin: 20px auto; }
+
+.news-step { width: 18px; height: 18px; color: var(--accent); }
+.news-body { padding-top: 6px; }
+.news-release {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--hairline);
+
+  &:last-child { border-bottom: 0; }
+  > summary {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    padding: 6px 0;
+    list-style: none;
+    cursor: pointer;
+  }
+  > summary::-webkit-details-marker { display: none; }
+  > summary::before {
+    content: '';
+    flex: none;
+    width: 6px;
+    height: 6px;
+    margin-right: 2px;
+    border-right: 1.5px solid var(--muted);
+    border-bottom: 1.5px solid var(--muted);
+    rotate: -45deg;
+    translate: 0 -2px;
+    transition: rotate var(--motion-micro) var(--ease-out);
+  }
+  &[open] > summary::before { rotate: 45deg; }
+}
+.news-version { color: var(--ink-strong); font-family: tokens.$prose; font-size: 15px; font-weight: 600; }
+.news-count { color: var(--accent); font-size: 11.5px; }
+.news-entries { display: grid; gap: 2px; margin: 6px 0 0; padding: 0; list-style: none; }
+.news-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 14px;
+  align-items: start;
+  padding: 10px 12px;
+  border-radius: 8px;
+
+  &:hover { background: var(--raised); }
+  b { color: var(--ink-strong); font-size: 13px; font-weight: 600; }
+  p { margin: 3px 0 6px; color: var(--ink); font-size: 12.5px; line-height: 1.5; }
+}
+.news-keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+
+  kbd {
+    padding: 1px 6px;
+    border: 1px solid var(--hairline);
+    border-radius: 4px;
+    background: var(--paper);
+    color: var(--muted);
+    font: 11px tokens.$ui;
+  }
+}
+.news-more {
+  margin: 8px 12px 4px;
+  color: var(--muted);
+  font-size: 12px;
+
+  summary { cursor: pointer; }
+  ul { margin: 6px 0 0; padding-left: 18px; }
+  li { margin: 2px 0; color: var(--ink); line-height: 1.45; }
+}
+.news-notes { margin: 6px 12px 2px; font-size: 12px; }
+.news-note { margin: 6px 12px; color: var(--muted); font-size: 12.5px; }
+
+/* Updates: the card under the title bar, and the chip that stays for a found build. */
+.update-card {
+  animation: noto-arrive var(--motion-default) var(--ease-out);
+  position: fixed;
+  z-index: 55;
+  top: calc(var(--titlebar-height) + 8px);
+  right: 14px;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  width: 320px;
+  padding: 12px 14px;
+  border: 1px solid var(--hairline);
+  border-radius: 10px;
+  background: var(--overlay);
+  box-shadow: 0 14px 40px color-mix(in srgb, var(--shadow) 22%, transparent);
+  color: var(--ink);
+  font: 13px/1.5 tokens.$ui;
+
+  &.is-latest, &.is-checking, &.is-problem { align-items: center; }
+  &.is-problem { flex-wrap: wrap; }
+  > p { flex: 1; margin: 0; }
+  b { color: var(--ink-strong); font-weight: 600; }
+}
+.update-card-step { width: 22px; height: 22px; margin-top: 1px; color: var(--accent); }
+.update-card-words {
+  flex: 1;
+  min-width: 0;
+
+  p { margin: 2px 0 10px; color: var(--muted); font-size: 12.5px; }
+}
+.update-card-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.update-card-close { margin: -4px -6px -4px 0; }
+.update-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 9px 0 7px;
+  border: 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent);
+  font: 500 11.5px tokens.$ui;
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+  transition: background-color var(--motion-micro) var(--ease-out);
+
+  .glyph { width: 14px; height: 14px; }
+  &:hover { background: color-mix(in srgb, var(--accent) 18%, transparent); }
+}
+
+/* Settings > Appearance > App icon: each colourway on its tile. */
+.pref-app-icon {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
 }

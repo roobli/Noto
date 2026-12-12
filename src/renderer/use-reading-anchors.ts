@@ -16,7 +16,7 @@ function localStore(): Storage | null {
 }
 
 export function useReadingAnchors({
-  canvasId, activeId, activePath, editors, editorsReady, paused, jumping,
+  canvasId, activeId, activePath, editors, editorsReady, paused, jumping, placedOnReturn = () => false,
 }: {
   /** The id of the element that scrolls all notes. */
   readonly canvasId: string;
@@ -30,6 +30,11 @@ export function useReadingAnchors({
   readonly paused: boolean;
   /** Something is about to put the note at a place of its own (a search match), so its old place yields. */
   readonly jumping: () => boolean;
+  /**
+   * True once, when leaving Source Code Mode put the caret and the page back
+   * itself (`NotoEditor.restoreAnchor`): the place from the way in then yields.
+   */
+  readonly placedOnReturn?: () => boolean;
 }): ReadingAnchorStore {
   const store = useMemo(() => new ReadingAnchorStore(localStore()), []);
   const places = useRef(new Map<string, ReadingAnchor>());
@@ -58,7 +63,8 @@ export function useReadingAnchors({
    * it landed far from where the reader was (daily-use audit, finding 8). The
    * place on the way in is put back on the way out, two frames on, once the
    * rendered note is laid out again; if the caret has been moved out of that
-   * view in the meantime, the caret is brought into view instead.
+   * view in the meantime, the caret is brought into view instead. A switch
+   * that carried its own anchor has already put the page back, and wins.
    */
   const entry = useRef<{ readonly id: string; readonly place: ReadingAnchor } | null>(null);
   const wasPaused = useRef(paused);
@@ -82,6 +88,10 @@ export function useReadingAnchors({
       frame = requestAnimationFrame(() => {
         const view = editors.current.get(id)?.getView();
         if (!view) return;
+        if (placedOnReturn()) {
+          places.current.set(id, readingAnchor(view, canvas) ?? back.place);
+          return;
+        }
         restoreReadingAnchor(view, canvas, back.place);
         places.current.set(id, back.place);
         const head = view.coordsAtPos(view.state.selection.head);

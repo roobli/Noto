@@ -25,6 +25,28 @@ import type { EditorView, NodeView } from 'prosemirror-view';
 import { parseImageTag, type HtmlImage } from './html-image';
 import type { ImageContext } from './image-source';
 import { ImageFrame, type Picture, type Refreshable } from './image-view';
+import { toggleContainer } from './html-containers';
+
+/** What `html-containers.ts` says this block is: a section's summary, or a container's tag. */
+interface FoldSpec { readonly open: boolean; readonly summary: string; readonly size: string; readonly opener: number }
+
+function foldOf(decorations: readonly Decoration[]): FoldSpec | null {
+  for (const decoration of decorations) {
+    const fold = (decoration.spec as { fold?: FoldSpec }).fold;
+    if (fold) return fold;
+  }
+  return null;
+}
+
+function tagOf(decorations: readonly Decoration[]): 'opener' | 'closer' | null {
+  for (const decoration of decorations) {
+    const tag = (decoration.spec as { containerTag?: 'opener' | 'closer' }).containerTag;
+    if (tag) return tag;
+  }
+  return null;
+}
+
+const TWISTY = '<svg viewBox="0 0 10 10" width="10" height="10" aria-hidden="true"><path d="M3.2 1.6 6.8 5 3.2 8.4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
 /**
  * Whether a block is nothing but an HTML comment.
@@ -67,6 +89,10 @@ export class HtmlBlockView implements NodeView, Refreshable {
   private editing = false;
   /** The source last drawn, and whether its pages were held back while it was edited. */
   private drawn: { source: string; held: boolean } | null = null;
+  /** A split `<details>` this block opens: drawn as the section's summary row. */
+  private fold: FoldSpec | null = null;
+  /** The opening or closing tag of a container, kept out of sight until edited. */
+  private tag: 'opener' | 'closer' | null = null;
 
   constructor(
     private node: ProseNode,
@@ -74,7 +100,10 @@ export class HtmlBlockView implements NodeView, Refreshable {
     private readonly getPos: () => number | undefined,
     private readonly context: () => ImageContext,
     private readonly registry: Set<Refreshable>,
+    decorations: readonly Decoration[] = [],
   ) {
+    this.fold = foldOf(decorations);
+    this.tag = tagOf(decorations);
     this.dom = document.createElement('div');
     this.dom.className = 'noto-html-block';
     this.contentDOM = document.createElement('div');
@@ -91,6 +120,13 @@ export class HtmlBlockView implements NodeView, Refreshable {
     this.markup.className = 'noto-html-drawn';
     this.markup.contentEditable = 'false';
     this.markup.addEventListener('mousedown', (event) => {
+      // A section's summary: a press opens or closes it, as on GitHub, and
+      // writes nothing. With Option (Alt) the tag is edited instead.
+      if (this.fold && !event.altKey) {
+        event.preventDefault();
+        if (event.button === 0) toggleContainer(this.view, this.fold.opener);
+        return;
+      }
       // Not a link: following one is what a reader means by pressing it.
       if (event.target instanceof Element && event.target.closest('a[href]')) return;
       // Nor the twisty of a `<details>`, which is there to be opened.
@@ -124,6 +160,15 @@ export class HtmlBlockView implements NodeView, Refreshable {
     if (node.type !== this.node.type) return false;
     this.node = node;
     this.editing = decorations.some((decoration) => (decoration.spec as { htmlEditing?: boolean }).htmlEditing === true);
+    const fold = foldOf(decorations);
+    const tag = tagOf(decorations);
+    const changed = JSON.stringify(fold) !== JSON.stringify(this.fold) || tag !== this.tag;
+    this.fold = fold;
+    this.tag = tag;
+    if (changed) {
+      this.render();
+      return true;
+    }
     // The caret moving into the block or out of it changes nothing drawn,
     // and a page already loaded in it stays loaded: drawn again it would load
     // again. Drawn again only when the source changed, or when pages held
@@ -168,6 +213,37 @@ export class HtmlBlockView implements NodeView, Refreshable {
     // there and still editable; only its frame is dropped.
     this.dom.dataset.comment = String(isHtmlComment(this.node.textContent));
     const source = this.node.textContent;
+    if (this.fold) {
+      this.drawn = { source, held: false };
+      this.preview.remove();
+      const row = document.createElement('div');
+      row.className = 'noto-fold-row';
+      row.dataset.testid = 'fold-summary';
+      row.setAttribute('role', 'button');
+      row.setAttribute('aria-expanded', String(this.fold.open));
+      row.title = 'Open or close. Option-click edits the tag.';
+      const twisty = document.createElement('span');
+      twisty.className = 'noto-fold-twisty';
+      twisty.innerHTML = TWISTY;
+      const words = document.createElement('span');
+      words.className = 'noto-fold-summary';
+      words.textContent = this.fold.summary || 'Details';
+      const size = document.createElement('span');
+      size.className = 'noto-fold-size';
+      size.textContent = this.fold.size;
+      row.append(twisty, words, size);
+      this.markup.replaceChildren(row);
+      if (!this.markup.isConnected) this.dom.append(this.markup);
+      this.dom.dataset.preview = 'fold';
+      return;
+    }
+    if (this.tag) {
+      this.drawn = { source, held: false };
+      this.preview.remove();
+      this.markup.remove();
+      this.dom.dataset.preview = 'tag';
+      return;
+    }
     const tag = parseImageTag(source);
     if (tag) {
       this.markup.remove();
@@ -348,8 +424,8 @@ export class InlineHtmlView implements NodeView {
 
 export function htmlNodeViews(registry: Set<Refreshable>, context: () => ImageContext) {
   return {
-    html_block: (node: ProseNode, view: EditorView, getPos: () => number | undefined) =>
-      new HtmlBlockView(node, view, getPos, context, registry),
+    html_block: (node: ProseNode, view: EditorView, getPos: () => number | undefined, decorations: readonly Decoration[]) =>
+      new HtmlBlockView(node, view, getPos, context, registry, decorations),
     inline_html: (node: ProseNode, view: EditorView, getPos: () => number | undefined) =>
       new InlineHtmlView(node, view, getPos, context, registry),
   };

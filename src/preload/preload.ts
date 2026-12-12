@@ -184,6 +184,10 @@ import type {
   WorkspaceUndoLinksRequestV1,
   WorkspaceDebugFeedReplyV1,
   WorkspaceFolderHistoryReplyV1,
+  WorkspaceGitScopeDiffReplyV1,
+  WorkspaceGitScopeDiffRequestV1,
+  WorkspaceGitScopeReplyV1,
+  WorkspaceGitScopeRequestV1,
   WorkspaceFolderMemoryReplyV1,
   WorkspaceGitMarksV1,
   WorkspaceGitBlocksV1,
@@ -264,6 +268,10 @@ import {
   isWorkspaceUndoLinksResultV1,
   isWorkspaceUndoLinksRequestV1,
   isWorkspaceFolderHistoryResultV1,
+  isWorkspaceGitScopeDiffRequestV1,
+  isWorkspaceGitScopeDiffResultV1,
+  isWorkspaceGitScopeRequestV1,
+  isWorkspaceGitScopeResultV1,
   isWorkspaceFolderMemoryResultV1,
   isWorkspaceGitMarksV1,
   isWorkspaceGitBlocksV1,
@@ -617,6 +625,12 @@ const workspaceApi: NotoWorkspaceApiV1 = Object.freeze({
   notePassage: (request: WorkspaceNotePassageRequestV1) => isWorkspaceNotePassageRequestV1(request)
     ? invokeWorkspace<WorkspaceNotePassageReplyV1>(WORKSPACE_CHANNELS.notePassage, request, request.requestId, isWorkspaceNotePassageResultV1)
     : Promise.resolve(rejectedWorkspace<WorkspaceNotePassageReplyV1>('invalid', 'Invalid passage history request')),
+  gitScope: (request: WorkspaceGitScopeRequestV1) => isWorkspaceGitScopeRequestV1(request)
+    ? invokeWorkspace<WorkspaceGitScopeReplyV1>(WORKSPACE_CHANNELS.gitScope, request, request.requestId, isWorkspaceGitScopeResultV1)
+    : Promise.resolve(rejectedWorkspace<WorkspaceGitScopeReplyV1>('invalid', 'Invalid git scope request')),
+  gitScopeDiff: (request: WorkspaceGitScopeDiffRequestV1) => isWorkspaceGitScopeDiffRequestV1(request)
+    ? invokeWorkspace<WorkspaceGitScopeDiffReplyV1>(WORKSPACE_CHANNELS.gitScopeDiff, request, request.requestId, isWorkspaceGitScopeDiffResultV1)
+    : Promise.resolve(rejectedWorkspace<WorkspaceGitScopeDiffReplyV1>('invalid', 'Invalid git scope diff request')),
   folderHistory: (request: WorkspaceFolderRequestV1) => isWorkspaceFolderRequestV1(request)
     ? invokeWorkspace<WorkspaceFolderHistoryReplyV1>(WORKSPACE_CHANNELS.folderHistory, request, request.requestId, isWorkspaceFolderHistoryResultV1)
     : Promise.resolve(rejectedWorkspace<WorkspaceFolderHistoryReplyV1>('invalid', 'Invalid folder history request')),
@@ -869,4 +883,15 @@ contextBridge.exposeInMainWorld('notoUpdates', updatesApi);
  */
 contextBridge.exposeInMainWorld('notoPlatform', Object.freeze({
   home: process.env.HOME ?? process.env.USERPROFILE ?? '',
+  /*
+   * What a problem report and About need to say which build this is running
+   * on. Versions and the system name, nothing about the reader.
+   */
+  runtime: Object.freeze({
+    platform: process.platform,
+    arch: process.arch,
+    os: typeof process.getSystemVersion === 'function' ? process.getSystemVersion() : '',
+    electron: process.versions.electron ?? '',
+    chrome: process.versions.chrome ?? '',
+  }),
 }));

@@ -90,6 +90,8 @@ export interface FileTreeProps {
    * tells one ask from the next, so asking for the same folder twice works.
    */
   readonly focusRequest?: { readonly path: string; readonly token: number } | null;
+  /** Told the folder the tree is focused on whenever it changes, null for the whole open folder. */
+  readonly onFocusChange?: (folder: string | null) => void;
   /** F2 on a row: name it again where it sits, as Rename in its menu does. */
   readonly onRename?: (rowPath: string) => void;
   /**
@@ -300,7 +302,7 @@ function foldersBetween(root: string, target: string | null): string[] {
 export function FileTree({
   root, rootName, activePath, list, onOpenFile, onRowMenu, onChooseFolder, onMoveEntry, vaultMenu,
   editing = null, onEditingDone, reloadToken = 0, reloadOnly = null, collapseToken = 0, gitMarks = null, privacyMarks = null,
-  heldFolders = 'stack', noteExtensions = true, focusRequest = null, onRename, shown = true,
+  heldFolders = 'stack', noteExtensions = true, focusRequest = null, onFocusChange, onRename, shown = true,
 }: FileTreeProps) {
   const [children, setChildren] = useState<ReadonlyMap<string, readonly WorkspaceEntryV1[]>>(new Map());
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
@@ -364,8 +366,24 @@ export function FileTree({
   useEffect(() => {
     if (collapsedAt.current === collapseToken) return;
     collapsedAt.current = collapseToken;
-    setExpanded(new Set(root ? foldersBetween(root, activeRef.current) : []));
+    const keep = new Set(root ? foldersBetween(root, activeRef.current) : []);
+    // Under a focus, what was shut is said, and that the focus stayed: the
+    // collapse works inside the folder the tree is focused on.
+    const focused = focusRef.current;
+    let shut = 0;
+    setExpanded((open) => {
+      shut = focused === null ? 0 : [...open].filter((folder) => !keep.has(folder) && (folder === focused || isUnder(focused, folder))).length;
+      return keep;
+    });
     shownRef.current = null;
+    if (focused !== null) {
+      queueMicrotask(() => {
+        const name = baseName(focused);
+        window.dispatchEvent(new CustomEvent('noto:notice', {
+          detail: shut === 0 ? `Nothing open to shut in ${name}.` : `Shut ${shut} ${shut === 1 ? 'folder' : 'folders'} in ${name}. The focus stays.`,
+        }));
+      });
+    }
   }, [collapseToken, root]);
   const bodyRef = useRef<HTMLElement>(null);
   /**
@@ -508,6 +526,13 @@ export function FileTree({
     refocus.current = true;
     setFocus(folder);
   }, [load]);
+
+  // The rest of the window follows the focus: Changes and Quick Open look inside it.
+  const focusTold = useRef(onFocusChange);
+  focusTold.current = onFocusChange;
+  useEffect(() => {
+    focusTold.current?.(focus);
+  }, [focus]);
 
   // Asked for from a folder's row menu.
   const focusAsked = useRef(focusRequest?.token ?? 0);

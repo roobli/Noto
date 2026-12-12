@@ -3297,6 +3297,35 @@
   > .noto-timeline-frame { border-top: 0; padding: 2px 0; }
 }
 
+/* GitHub's maths fence, typeset as a `$$` block is; the source while edited. */
+.ProseMirror pre .noto-fence-math {
+  grid-column: 1 / -1;
+  padding: 10px 16px;
+  border-top: 1px solid var(--hairline);
+  background: var(--paper);
+  color: var(--ink-strong);
+  text-align: center;
+  white-space: normal;
+  cursor: text;
+  user-select: none;
+}
+
+.ProseMirror pre.noto-fence[data-lang='math']:not(.noto-active-block):not(.noto-active-block *) {
+  border-color: transparent;
+  background: transparent;
+
+  > .noto-fence-gutter { display: none; }
+  > .noto-fence-code {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  > .noto-fence-math { border-top: 0; padding: 4px 0; }
+}
+
 :root[data-timelines='off'] .ProseMirror pre .noto-timeline-frame {
   display: none;
 }
@@ -3870,6 +3899,99 @@
   }
 }
 
+/* A section written the GitHub way (`html-containers.ts`): the opening tag
+   drawn as the summary row, the body hung from one hairline, the closing tag
+   a short tick where the hairline ends. A centred `<div>` keeps its tags out
+   of sight. The source behind each is hidden the way drawn markup's is, and
+   comes back while the caret is in it. */
+.ProseMirror .noto-html-block[data-preview='fold']:not(.noto-html-editing),
+.ProseMirror .noto-html-block[data-preview='tag']:not(.noto-html-editing) {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  white-space: normal;
+
+  > .noto-html-source {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
+.ProseMirror .noto-fold-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 2px 0;
+  color: var(--ink-strong);
+  font-weight: 600;
+  cursor: pointer;
+  user-select: none;
+}
+
+.ProseMirror .noto-fold-twisty {
+  display: inline-flex;
+  flex: 0 0 14px;
+  width: 14px;
+  color: var(--muted);
+  transform-origin: 50% 55%;
+  transition: transform var(--motion-medium) var(--ease-out);
+}
+
+.ProseMirror .noto-fold-row[aria-expanded='true'] .noto-fold-twisty { transform: rotate(90deg); }
+.ProseMirror .noto-fold-row:hover .noto-fold-summary { color: var(--accent); }
+
+.ProseMirror .noto-fold-size {
+  color: var(--muted);
+  font: 400 0.78em tokens.$ui;
+}
+
+.ProseMirror .noto-fold-row[aria-expanded='true'] .noto-fold-size { display: none; }
+
+/* The spine is the body's own left edge, since a block's paint is contained
+   and could not draw outside itself, and the space between blocks is padding
+   rather than margin so the line runs on through it. */
+.ProseMirror > .noto-fold-body {
+  margin-block: 0;
+  margin-left: 7px;
+  padding-block: 0.4em;
+  padding-left: 15px;
+  border-left: 1px solid var(--tree-line);
+}
+
+.ProseMirror > :where(ul, ol).noto-fold-body { padding-left: calc(15px + 1.45em); }
+.ProseMirror > .noto-fold-body:not(.is-folded) { animation: noto-fold-in var(--motion-medium) var(--ease-out); }
+.ProseMirror > .is-folded { display: none; }
+
+@keyframes noto-fold-in {
+  from { opacity: 0; transform: translateY(-4px); }
+}
+
+.ProseMirror > .noto-fold-closer[data-preview='tag']:not(.noto-html-editing) {
+  width: 9px;
+  height: 1px;
+  margin: 0 0 0.8em 7px;
+  overflow: hidden;
+  background: var(--tree-line);
+}
+
+.ProseMirror > .noto-align-tag[data-preview='tag']:not(.noto-html-editing) {
+  height: 6px;
+  margin: 0;
+  overflow: hidden;
+}
+
+.ProseMirror > .noto-align-body.is-center { text-align: center; }
+.ProseMirror > .noto-align-body.is-right { text-align: right; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ProseMirror > .noto-fold-body:not(.is-folded) { animation: none; }
+}
+
 /* A web page a note embeds. The box takes the size and place the note gave
    the `<iframe>`, or the column's width and a reading height; one not placed
    absolutely is held to the column, so a page 1300 pixels wide fits. */
@@ -3936,7 +4058,8 @@
    back in the flow, where the caret can be moved through it. Clipped to a
    pixel, as it is behind the drawing, the arrow keys have nowhere to go and
    a press of End lands after the first character. */
-.ProseMirror .noto-html-block.noto-html-editing[data-preview='markup'] > .noto-html-drawn { display: none; }
+.ProseMirror .noto-html-block.noto-html-editing[data-preview='markup'] > .noto-html-drawn,
+.ProseMirror .noto-html-block.noto-html-editing[data-preview='fold'] > .noto-html-drawn { display: none; }
 
 .ProseMirror .noto-html-drawn {
   /* The box the note's markup is drawn in, and the box it stays in. A note

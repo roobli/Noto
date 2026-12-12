@@ -8,7 +8,25 @@
  * A unit test verifies that every non-role keyed menu command appears here.
  */
 
-export const GUIDE_EDITION = 12;
+export const GUIDE_EDITION = 14;
+
+/**
+ * The last guide edition each release shipped with, oldest first. An entry's
+ * `since` edition places it in a release; one past the last row is in the
+ * release being made. What's New, the dot on `?` and the website read this,
+ * so a feature is new once, in one place. Add a row when a version is tagged.
+ */
+export const GUIDE_RELEASES: ReadonlyArray<readonly [edition: number, version: string]> = [
+  [8, '0.1.0'],
+  [9, '0.1.1'],
+  [11, '0.1.2'],
+];
+
+/** The release an edition shipped in, or null while it is still to come. */
+export function releaseOfEdition(edition: number): string | null {
+  for (const [last, version] of GUIDE_RELEASES) if (edition <= last) return version;
+  return null;
+}
 
 /** What a Try It / Show Me button opens in the live window. */
 export type GuideTry =
@@ -227,10 +245,11 @@ export function guideChapters(mac: boolean): GuideChapter[] {
           id: 'rail-changes',
           title: 'Show Changes',
           commands: ['toggle-changes'],
-          what: 'The rail’s Changes view: every file the tree shows that differs from the last git commit (notes, HTML, code and pictures) as a short tree.',
+          keys: ['1 2 3 4', '[ ]'],
+          what: 'The rail’s Changes view, at four scopes: everything uncommitted, the staged part, the unstaged part, or what a commit did, stepping back through history with [ and ]. Rows show lines added and removed; pressing one opens it with its diff, whose bar switches scope too.',
           needs: 'The folder is in git.',
           scene: 'win-rail',
-          since: 12,
+          since: 13,
           tryIt: 'changes',
         },
         {
@@ -402,6 +421,13 @@ export function guideChapters(mac: boolean): GuideChapter[] {
           what: 'Right-click offers Format, Paragraph, Insert and Copy as Markdown. Long lines in a code block wrap under their one line number; Wrap in the corner toggles it.',
           since: 8,
         },
+        {
+          id: 'github-html',
+          title: 'Collapsible sections, GitHub’s way',
+          keys: ['<details>', `${alt(mac)}click edits`, '```math'],
+          what: 'A <details> written around Markdown folds on the page, closed unless the file says open; its summary opens it, a search opens it, and right-click writes open into the file. A centred <div> centres what it holds, a ```math fence is typeset, and a <picture> shows its dark source in the dark theme.',
+          since: 13,
+        },
       ],
     },
     {
@@ -413,8 +439,9 @@ export function guideChapters(mac: boolean): GuideChapter[] {
           id: 'source-mode',
           title: 'Source Code Mode',
           commands: ['source-code-mode'],
-          what: 'Show the whole note as the exact Markdown text it is saved as.',
+          what: 'Show the whole note as the exact Markdown text it is saved as. The caret stays on the same character, at the same height on the page, going in and coming back.',
           scene: 'page-source-mode',
+          since: 13,
         },
         {
           id: 'block-source',
@@ -454,6 +481,13 @@ export function guideChapters(mac: boolean): GuideChapter[] {
       title: 'Files, tabs & settings',
       lead: 'Create, open, save, reopen and configure.',
       entries: [
+        {
+          id: 'file-removed',
+          title: 'A note deleted on disk',
+          keys: ['Restore', 'Discard', `${shift(mac)}${mod('T', mac)}`],
+          what: 'When another program deletes an open note, its name is struck through and you choose: Restore writes it back, Save a copy puts it elsewhere, Discard lets it go with Undo, and Reopen Closed File brings it back later in the session.',
+          since: 13,
+        },
         {
           id: 'new-file-folder',
           title: 'New Note & New Folder',
@@ -629,8 +663,9 @@ export function guideChapters(mac: boolean): GuideChapter[] {
         {
           id: 'tree-focus',
           title: 'Focus on a folder',
+          commands: ['scope-whole-vault'],
           keys: [`${alt(mac)}click`],
-          what: 'Focus the tree on a folder so it becomes the rail’s root with a bar above it to climb back up. Escape shows everything again.',
+          what: 'Focus the tree on a folder so it becomes the rail’s root with a bar above it to climb back up. Changes, Quick Open and Collapse Other Folders then work inside it; one key widens the view in front to the whole vault and back. Escape in the tree shows everything again.',
           scene: 'win-tree-focus',
           since: 4,
         },
@@ -676,6 +711,22 @@ export function guideChapters(mac: boolean): GuideChapter[] {
           keys: ['Shortcuts'],
           what: 'Click any rebindable key chip here or in Settings → Shortcuts to record a new key, swap it with another command, turn it off, or put it back to default.',
           since: 12,
+        },
+        {
+          id: 'about-noto',
+          title: 'About, updates and what is new',
+          commands: ['about', 'whats-new'],
+          aliases: ['copy-version-info', 'report-problem', 'open-source-licenses', 'keyboard-shortcuts'],
+          keys: ['Help menu'],
+          what: 'About says which build this is, whether a newer one is out, and its licence and components. Noto checks once a day and answers in the window when you ask; What’s New lists each release from this guide, and Copy Version Info is ready for a problem report.',
+          since: 14,
+        },
+        {
+          id: 'app-icon',
+          title: 'Choose the app icon',
+          keys: ['Settings → Appearance'],
+          what: 'The ribbon in ink and ember, indigo and coral, deep teal and sun, or a living gradient, on a light or dark tile or one that follows the theme. The Dock and the window take it at once.',
+          since: 14,
         },
         {
           id: 'vault-extras',

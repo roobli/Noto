@@ -43,6 +43,7 @@ test('Source Code Mode shows the note as text, takes edits, and hands the caret 
 
     // From the last paragraph into the text: the caret arrives at that block.
     await rendered.locator('p').filter({ hasText: 'Last words.' }).click();
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+ArrowRight' : 'End');
     await expect(rendered.locator('.noto-active-block')).toHaveText('Last words.');
     await invokeMenu(app, 'source-code-mode');
     const input = page.getByTestId('source-input');
@@ -55,7 +56,8 @@ test('Source Code Mode shows the note as text, takes edits, and hands the caret 
       (node) => Math.round(node.getBoundingClientRect().width),
     );
     const wide = await columnOf('.noto-source');
-    expect(await input.evaluate((node) => (node as HTMLTextAreaElement).selectionStart)).toBe(NOTE.indexOf('Last words.'));
+    // The caret is on the same character, not just in the same block.
+    expect(await input.evaluate((node) => (node as HTMLTextAreaElement).selectionStart)).toBe(NOTE.indexOf('Last words.') + 'Last words.'.length);
     // The marks are coloured underneath.
     await expect(page.locator('.noto-source-highlight .token.title').first()).toContainText('# Title');
 
@@ -162,6 +164,111 @@ test('Undo and Redo in Source Code Mode act on the text, and leaving shows what 
     await page.keyboard.type(' Two');
     await invokeMenu(app, 'source-code-mode');
     await expect(rendered.locator('h1')).toHaveText('Heading Two');
+  } finally {
+    await app.close();
+  }
+});
+
+test('the switch keeps the caret on its character and the page where it was, both ways', async () => {
+  const workspace = path.join(process.cwd(), 'test-results', 'source-mode-place');
+  await rm(workspace, { recursive: true, force: true });
+  await mkdir(path.join(workspace, 'user-data'), { recursive: true });
+  const vault = path.join(workspace, 'vault');
+  await mkdir(vault, { recursive: true });
+  const paragraphs = Array.from({ length: 60 }, (_, i) => `Paragraph ${i} has **bold ${i}** and a [link](https://example.com/${i}) here.`);
+  const note = `# Long note\n\n${paragraphs.slice(0, 30).join('\n\n')}\n\n- item one\n- item two\n\n${paragraphs.slice(30).join('\n\n')}\n`;
+  await writeFile(path.join(vault, 'long.md'), note, 'utf8');
+  const app = await electron.launch({
+    executablePath: packagedExecutable(),
+    args: [`--user-data-dir=${path.join(workspace, 'user-data')}`, vault],
+  });
+  try {
+    const page = await app.firstWindow();
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.waitForSelector('[data-testid="file-tree"]', { state: 'visible', timeout: 30_000 });
+    await page.getByTestId('tree-file').first().click();
+    const rendered = page.locator('.canvas-slot:not([hidden]) .ProseMirror');
+    await rendered.waitFor({ state: 'visible' });
+    const canvasTop = () => page.locator('#document-canvas').evaluate((node) => node.getBoundingClientRect().top);
+    const renderedCaretTop = async () => (await page.evaluate(() => {
+      const selection = window.getSelection()!;
+      const range = selection.getRangeAt(0).cloneRange();
+      const rects = range.getClientRects();
+      return (rects[0] ?? range.getBoundingClientRect()).top;
+    })) - await canvasTop();
+    const sourceCharTop = async (offset: number) => (await page.evaluate((at) => {
+      const pre = document.querySelector('.noto-source-highlight')!;
+      const walker = document.createTreeWalker(pre, NodeFilter.SHOW_TEXT);
+      let seen = 0;
+      for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
+        if (at < seen + node.data.length) {
+          const range = document.createRange();
+          range.setStart(node, at - seen);
+          range.setEnd(node, at - seen + 1);
+          return range.getClientRects()[0]!.top;
+        }
+        seen += node.data.length;
+      }
+      return Number.NaN;
+    }, offset)) - await canvasTop();
+
+    // Into the bold of paragraph 40, partway down the page.
+    const target = rendered.locator('p').filter({ hasText: 'Paragraph 40 has' });
+    await target.scrollIntoViewIfNeeded();
+    await page.locator('#document-canvas').evaluate((node) => { node.scrollTop += 120; });
+    await target.locator('strong').click();
+    // Just after the bold's first letter, put there directly: arrow keys stop
+    // once at a mark's edge, and Home does not move a caret on macOS.
+    await target.locator('strong').evaluate((node) => {
+      const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+      window.getSelection()!.collapse(walker.nextNode()!, 1);
+    });
+    await expect.poll(() => page.evaluate(() => window.getSelection()!.anchorOffset)).toBe(1);
+    await page.waitForTimeout(50);
+    const before = await renderedCaretTop();
+    await invokeMenu(app, 'source-code-mode');
+    const input = page.getByTestId('source-input');
+    await expect(input).toBeFocused();
+    // Measured after the page has had time to settle: the bug this guards was
+    // a later restore moving the page after the switch had placed it.
+    await page.waitForTimeout(500);
+    const at = await input.evaluate((node) => (node as HTMLTextAreaElement).selectionStart);
+    expect(note.slice(0, at).endsWith('Paragraph 40 has **b')).toBe(true);
+    expect(Math.abs(await sourceCharTop(at) - before)).toBeLessThanOrEqual(3);
+
+    // In the text, into the link of paragraph 42, and back.
+    const into = note.indexOf('Paragraph 42 has **bold 42** and a [li') + 'Paragraph 42 has **bold 42** and a [li'.length;
+    await input.evaluate((node, offset) => (node as HTMLTextAreaElement).setSelectionRange(offset, offset), into);
+    const there = await sourceCharTop(into);
+    await invokeMenu(app, 'source-code-mode');
+    await expect(rendered).toBeVisible();
+    await page.waitForTimeout(500);
+    const textBeforeCaret = await page.evaluate(() => {
+      const range = window.getSelection()!.getRangeAt(0);
+      const paragraph = (range.startContainer.parentElement as HTMLElement).closest('p')!;
+      const head = document.createRange();
+      head.selectNodeContents(paragraph);
+      head.setEnd(range.startContainer, range.startOffset);
+      return head.toString();
+    });
+    // With the caret in the link its brackets are shown, as in Typora; the caret is after `li` either way.
+    expect(textBeforeCaret.replace(/[[\]]/g, '')).toBe('Paragraph 42 has bold 42 and a li');
+    expect(Math.abs(await renderedCaretTop() - there)).toBeLessThanOrEqual(3);
+
+    // The caret scrolled out of sight: what was at the top of the page stays there.
+    await page.locator('#document-canvas').evaluate((node) => { node.scrollTop = 200; });
+    const topText = await page.evaluate(() => {
+      const canvas = document.getElementById('document-canvas')!.getBoundingClientRect();
+      const blocks = [...document.querySelectorAll('.canvas-slot:not([hidden]) .ProseMirror > p')] as HTMLElement[];
+      const first = blocks.find((block) => block.getBoundingClientRect().bottom > canvas.top + 8)!;
+      return { text: first.textContent!.slice(0, 14), top: first.getBoundingClientRect().top - canvas.top };
+    });
+    await invokeMenu(app, 'source-code-mode');
+    await expect(input).toBeFocused();
+    await page.waitForTimeout(500);
+    const shown = note.indexOf(topText.text);
+    expect(Math.abs(await sourceCharTop(shown) - topText.top)).toBeLessThanOrEqual(30);
+    await invokeMenu(app, 'source-code-mode');
   } finally {
     await app.close();
   }

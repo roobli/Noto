@@ -216,9 +216,9 @@ describe('the document font', () => {
 });
 
 describe('update preferences', () => {
-  it('defaults to Stable with launch check and auto-download off', () => {
+  it('defaults to Stable with the launch and daily check on and auto-download off', () => {
     expect(DEFAULT_SETTINGS.updateChannel).toBe('stable');
-    expect(DEFAULT_SETTINGS.checkUpdatesOnLaunch).toBe(false);
+    expect(DEFAULT_SETTINGS.checkUpdatesOnLaunch).toBe(true);
     expect(DEFAULT_SETTINGS.autoDownloadUpdates).toBe(false);
   });
 

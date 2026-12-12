@@ -16,6 +16,7 @@ import { copyThroughSelection } from '../editor/noto/clipboard';
 import type {
   WorkspaceNoteHistoryReplyV1, WorkspaceMemoryAskReplyV1, WorkspaceNoteMemoryReplyV1, WorkspaceNotePassageReplyV1, WorkspaceReviewActionV1, WorkspaceReviewReplyV1,
   WorkspaceFolderHistoryReplyV1, WorkspaceFolderMemoryReplyV1,
+  WorkspaceGitScopeV1, WorkspaceGitScopeReplyV1, WorkspaceGitScopeDiffReplyV1,
 } from '../../shared/workspace/v1/contracts';
 
 export type Disposer = () => void;
@@ -62,7 +63,22 @@ export interface GitService {
    * disk, each with the notes it changed there. Null when main could not be asked.
    */
   folder(path: string): Promise<FolderHistory | null>;
+  /**
+   * What changed in the open folder at one scope: uncommitted (`all`), the
+   * staged or unstaged part of it, or a commit `back` commits before the
+   * newest that touched the folder. Null when main could not be asked.
+   */
+  scope(scope: GitScope, back: number): Promise<GitScopeAnswer | null>;
+  /** One listed note's two texts at a scope, and what to call each. Null when main could not be asked. */
+  scopeTexts(path: string, scope: GitScope, back: number): Promise<GitScopeTexts | null>;
 }
+
+/** A git comparison: see `WorkspaceGitScopeV1`. */
+export type GitScope = WorkspaceGitScopeV1;
+/** What changed at a scope: see `WorkspaceGitScopeReplyV1`. */
+export type GitScopeAnswer = Omit<WorkspaceGitScopeReplyV1, 'version'>;
+/** A note's two texts at a scope: see `WorkspaceGitScopeDiffReplyV1`. */
+export type GitScopeTexts = Omit<WorkspaceGitScopeDiffReplyV1, 'version'>;
 
 /** A folder's newest commits: see `WorkspaceFolderHistoryReplyV1`. */
 export type FolderHistory = Omit<WorkspaceFolderHistoryReplyV1, 'version'>;
@@ -153,7 +169,16 @@ export interface ShellHost {
    * a path outside it, or gone from disk, shows nothing.
    */
   showFileMenu(path: string, kind: 'file' | 'directory'): void;
-  /** Called when the folder or the note in front changes. */
+  /**
+   * Where views that list notes look: the folder the file tree is focused
+   * on (null when it shows the whole open folder), and whether the reader
+   * widened those views to the whole vault for now. A view narrows itself to
+   * `focus` unless `wide`.
+   */
+  scope(): { readonly focus: string | null; readonly wide: boolean };
+  /** Widen views that list notes to the whole vault, or narrow them back to the focus. */
+  setScopeWide(wide: boolean): void;
+  /** Called when the folder, the note in front, or the scope changes. */
   subscribe(listener: () => void): Disposer;
 }
 
@@ -329,6 +354,8 @@ export interface DiffRequest {
   readonly actions?: readonly DiffAction[];
   /** Keys that run an action while the view has the focus, as `[` for Older. */
   readonly keys?: Readonly<Record<string, string>>;
+  /** Where the version stands among its kind, as `3 of 128`, drawn between the step actions. */
+  readonly position?: string;
   /**
    * Called when the reader closes the view, by Close or Escape. Not when the
    * plugin closes it, opens another in its place, or the note changes: the
@@ -345,6 +372,14 @@ export interface DiffAction {
   readonly title?: string;
   /** Why it cannot run now. The button is shown disabled with this as its tooltip. */
   readonly unavailable?: string;
+  /** Drawn as chosen: one of a set of buttons that pick a view, the one in front. */
+  readonly pressed?: boolean;
+  /**
+   * How it is drawn: `view` actions are tabs (one of them `pressed`); `older`
+   * and `newer` are the arrows either side of the `position`; the rest plain
+   * buttons after them.
+   */
+  readonly group?: 'view' | 'older' | 'newer';
   run(): void;
 }
 
@@ -590,6 +625,9 @@ export class RailPageRegistry {
 export class ShellState {
   private folderRoot: string | null = null;
   private active: string | null = null;
+  private focused: string | null = null;
+  private wide = false;
+  private scopeNow: { readonly focus: string | null; readonly wide: boolean } = { focus: null, wide: false };
   private marks: GitSnapshot | null = null;
   private readonly where = new Signal();
   private readonly gitChanged = new Signal();
@@ -603,6 +641,8 @@ export class ShellState {
     version: async () => null,
     passage: async () => null,
     folder: async () => null,
+    scope: async () => null,
+    scopeTexts: async () => null,
   };
   private editorAccess: { text(): string | null; replace(text: string): boolean } = {
     text: () => null,
@@ -627,6 +667,13 @@ export class ShellState {
     activeNote: () => this.active,
     openNote: (path) => this.open(path),
     showFileMenu: (path, kind) => this.menu(path, kind),
+    scope: () => this.scopeNow,
+    setScopeWide: (wide) => {
+      if (wide === this.wide || (wide && this.focused === null)) return;
+      this.wide = wide;
+      this.scopeNow = { focus: this.focused, wide };
+      this.where.emit();
+    },
     subscribe: (listener) => this.where.subscribe(listener),
   };
 
@@ -637,6 +684,8 @@ export class ShellState {
     version: (path, commit, at) => this.reader.version(path, commit, at),
     passage: (path, text) => this.reader.passage(path, text),
     folder: (path) => this.reader.folder(path),
+    scope: (scope, back) => this.reader.scope(scope, back),
+    scopeTexts: (path, scope, back) => this.reader.scopeTexts(path, scope, back),
   };
 
   readonly vault: VaultService = {
@@ -723,9 +772,16 @@ export class ShellState {
     this.menu = menu;
   }
 
-  update(next: { folder?: string | null; active?: string | null; git?: GitSnapshot | null }): void {
+  update(next: { folder?: string | null; active?: string | null; focused?: string | null; git?: GitSnapshot | null }): void {
     let moved = false;
     if (next.folder !== undefined && next.folder !== this.folderRoot) { this.folderRoot = next.folder; moved = true; }
+    // A new focus starts narrowed: widening was about the last one.
+    if (next.focused !== undefined && next.focused !== this.focused) {
+      this.focused = next.focused;
+      this.wide = false;
+      this.scopeNow = { focus: next.focused, wide: false };
+      moved = true;
+    }
     if (next.active !== undefined && next.active !== this.active) { this.active = next.active; moved = true; this.settle(); }
     if (moved) this.where.emit();
     if (next.git !== undefined && next.git !== this.marks) {

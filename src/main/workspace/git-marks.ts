@@ -16,6 +16,7 @@
  * action, and when the window comes back to the front, debounced together.
  */
 
+import { localDriverOverrides } from './git-local-drivers';
 import { execFile } from 'node:child_process';
 import { constants, watch, type FSWatcher } from 'node:fs';
 import { access, realpath } from 'node:fs/promises';
@@ -320,7 +321,9 @@ export class GitMarks {
     if (run === null || location === null || realRoot === null) return;
     let output: string;
     try {
-      output = await run(statusArguments(location.prefix), location.toplevel, STATUS_TIMEOUT_MS);
+      // The repository's own drivers that would run a program are switched off for the read.
+      const overrides = await localDriverOverrides(run, location.toplevel, STATUS_TIMEOUT_MS);
+      output = await run([...overrides, ...statusArguments(location.prefix)], location.toplevel, STATUS_TIMEOUT_MS);
     } catch (error) {
       if (generation !== this.generation) return;
       const reason = error instanceof GitRunError ? error.reason : 'failed';

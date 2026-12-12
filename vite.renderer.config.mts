@@ -1,9 +1,13 @@
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
+import { buildInfo } from './scripts/build-info.mjs';
 
 export default defineConfig({
   base: './',
   plugins: [react()],
+  define: {
+    __NTO_BUILD__: JSON.stringify(buildInfo()),
+  },
   build: {
     outDir: '.vite/renderer/main_window',
     emptyOutDir: true,

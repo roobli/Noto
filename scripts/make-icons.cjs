@@ -1,6 +1,8 @@
 /**
  * The app's icon, from `resources/icon/noto.svg`, in every file a platform
- * wants: `noto.icns` for macOS, `noto.ico` for Windows, `noto.png` for Linux.
+ * wants: `noto.icns` for macOS, `noto.ico` for Windows, `noto.png` for Linux,
+ * and a 512 PNG of each colourway in `resources/icon/ways` for the Dock and
+ * window icon a reader can choose. The SVGs come from `node scripts/make-mark.mts`.
  *
  * Run with Electron (`pnpm icons`), which draws the SVG as Chromium does,
  * transparency and all; `iconutil` (macOS) packs the icns and ImageMagick's
@@ -16,8 +18,8 @@ const path = require('node:path');
 const here = path.resolve(__dirname, '..', 'resources', 'icon');
 const svg = fs.readFileSync(path.join(here, 'noto.svg'), 'utf8');
 
-async function draw(window, size) {
-  const html = `<html><body style="margin:0;background:transparent"><img src="data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}" width="${size}" height="${size}"></body></html>`;
+async function draw(window, size, source = svg) {
+  const html = `<html><body style="margin:0;background:transparent"><img src="data:image/svg+xml;base64,${Buffer.from(source).toString('base64')}" width="${size}" height="${size}"></body></html>`;
   window.setContentSize(size, size);
   await window.loadURL(`data:text/html;base64,${Buffer.from(html).toString('base64')}`);
   await new Promise((resolve) => setTimeout(resolve, 150));
@@ -47,6 +49,12 @@ app.whenReady().then(async () => {
   });
   execFileSync('magick', [...icoParts, path.join(here, 'noto.ico')]);
   fs.writeFileSync(path.join(here, 'noto.png'), png[512]);
+  // The colourways a reader can choose, as the Dock and window icon (Settings > Appearance).
+  const ways = path.join(here, 'ways');
+  for (const name of fs.readdirSync(ways).filter((file) => file.endsWith('.svg'))) {
+    const drawing = fs.readFileSync(path.join(ways, name), 'utf8');
+    fs.writeFileSync(path.join(ways, name.replace(/\.svg$/, '.png')), await draw(window, 512, drawing));
+  }
   fs.rmSync(work, { recursive: true, force: true });
   console.log('icons written to', here);
   app.quit();

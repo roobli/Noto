@@ -15,7 +15,7 @@ declare global {
     notoAssets: NotoAssetsApiV1;
     notoUpdates: NotoUpdatesApiV1;
     notoPluginInstall: NotoPluginInstallApi;
-    notoPlatform: { readonly home: string };
+    notoPlatform: { readonly home: string; readonly runtime?: import('../shared/build-info').RuntimeInfo };
   }
 }
 

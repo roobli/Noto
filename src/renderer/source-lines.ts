@@ -26,3 +26,10 @@ export function blockAtOffset(markdown: string, offset: number): number {
   }
   return found;
 }
+
+/** Block `index`'s text, `[start, end)`; an empty range at the end when there is no such block. */
+export function blockRange(markdown: string, index: number): { readonly start: number; readonly end: number } {
+  const spans = splitBlocks(markdown).spans;
+  const span = index >= 0 ? spans[index] : undefined;
+  return span ? { start: span.start, end: span.end } : { start: markdown.length, end: markdown.length };
+}

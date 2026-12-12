@@ -77,6 +77,10 @@ const SPLIT_SNAPS = [50, 56, 62];
 
 export interface QuickOpenProps {
   readonly open: boolean;
+  /** The folder the file tree is focused on, relative to the open folder: where Quick Open opens narrowed. */
+  readonly focusScope?: string;
+  /** Bumped by Alt-Command-A while open: between the focus and the whole vault. */
+  readonly wideToken?: number;
   /** Chords switched off in the Shortcuts pane; its width keys are two of them. */
   readonly disabledShortcuts?: readonly string[];
   readonly mode: QuickOpenMode;
@@ -137,7 +141,7 @@ export interface QuickOpenProps {
 /** The mark at the head of an action row: what it makes, or that it opens from elsewhere. */
 function ActionGlyph({ kind }: { kind: QuickAction['kind'] }) {
   return (
-    <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+    <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" style={{ strokeWidth: 'var(--icon-stroke)' }} strokeLinecap="round" strokeLinejoin="round">
       {kind === 'new-folder' ? (
         <>
           <path d="M1.75 4.25a1 1 0 0 1 1-1h3.1l1.5 1.5h5.9a1 1 0 0 1 1 1v6.5a1 1 0 0 1-1 1H2.75a1 1 0 0 1-1-1z" />
@@ -198,7 +202,7 @@ function Highlighted({ text, query }: { text: string; query: string }) {
 }
 
 export function QuickOpen({
-  open, disabledShortcuts = [], mode, onMode, onSearchContent, onOpenMatch,
+  open, focusScope = '', wideToken = 0, disabledShortcuts = [], mode, onMode, onSearchContent, onOpenMatch,
   entries, frecency, truncated, canInsertLink, linking = false, onOpenFile, onInsertLink, onClose,
   sheet, onPreview, onMake, folderName = '',
   outline = [], currentHeading, activeNoteTarget = null, headingLine, onGoToBlock,
@@ -227,9 +231,23 @@ export function QuickOpen({
     if (!open) return;
     setQuery('');
     setSelected(0);
-    setScope('');
+    // Inside the folder the tree is focused on, as the tree is.
+    setScope(focusScope);
     queueMicrotask(() => inputRef.current?.focus({ preventScroll: true }));
+    // On opening only: the focus a moment later is not a reason to move the scope under the reader.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
+
+  // Between the focus and the whole vault in one press, whatever stepping out
+  // by Backspace has done to the scope meanwhile.
+  const wideSeen = useRef(wideToken);
+  useEffect(() => {
+    if (wideSeen.current === wideToken) return;
+    wideSeen.current = wideToken;
+    if (!open || focusScope === '') return;
+    setScope((current) => (current === '' ? focusScope : ''));
+    setSelected(0);
+  }, [wideToken, open, focusScope]);
 
   /*
    * Escape closes it from outside the sheet too, as it does the palette and
@@ -789,7 +807,7 @@ export function QuickOpen({
           {inPlaceOutline ? (
             <span className="quick-glass quick-hash-glyph" aria-hidden="true">#</span>
           ) : (
-            <svg className="quick-glass" viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
+            <svg className="quick-glass" viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" style={{ strokeWidth: 'var(--icon-stroke)' }} strokeLinecap="round" aria-hidden="true">
               <circle cx="7" cy="7" r="4.6" />
               <path d="M10.4 10.4 14 14" />
             </svg>
@@ -810,6 +828,18 @@ export function QuickOpen({
               }}
             >
               {effectiveScope}
+            </button>
+          )}
+          {effectiveScope.length === 0 && focusScope !== '' && (
+            <button
+              type="button"
+              className="quick-scope is-whole"
+              data-testid="quick-scope-whole"
+              title="Back to the folder the tree is focused on"
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => { setScope(focusScope); inputRef.current?.focus(); }}
+            >
+              Whole vault
             </button>
           )}
           <input

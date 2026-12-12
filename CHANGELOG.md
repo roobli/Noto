@@ -11,6 +11,33 @@ How releases are made, and what each channel receives, is in
 
 ### Added
 
+- **About Noto, in the window.** One sheet on every platform, in place of the
+  stock panel: the version, the build it is (`Stable · 3fbd00c · date`, or
+  `Local build 4a8341c+ · not a release`), whether a newer build is out, the
+  copyright and AGPL notice with the full license text, the 845 open-source
+  components it is built on (searchable, by license), the source for this
+  build, and what leaves the machine. Copy Version Info is there and on Help.
+- **What's New.** Each release's new features, read from the guide's entries,
+  with Show Me to open the guide at one, and the changelog's fixes and
+  changes folded underneath. It opens once on the first launch of a newer
+  version, and from Help or About.
+- **Help, filled in.** What's New, Keyboard Shortcuts, the website, release
+  notes, Report a Problem (a GitHub issue with the version info filled in,
+  sent only when you submit it there), Copy Version Info and Open-Source
+  Licenses, beside What Noto Can Do and Check for Updates.
+- **A new icon, the turning ribbon.** The n of Noto drawn as one ribbon that
+  turns over at the top. It is built from geometry shared by the icon files,
+  the window and the website, breathes in About, and turns once as an empty
+  window opens. Settings > Appearance offers it in ink and ember (the
+  default), indigo and coral, deep teal and sun, or a living gradient, on a
+  light or dark tile or one that follows the theme; the Dock and the window
+  take it at once.
+- **The ribbon's companions.** Seeds packed by the golden angle are a
+  folder's notes on its empty page (one per note, the ones opened lately at
+  the edge) and grow while Noto starts or asks GitHub; the step, the n
+  mid-stride, marks a newer build; layers, two arches round a caret, is the
+  Changes icon.
+
 - **Rebindable shortcuts, wired through Settings and the guide.** Menu
   commands can now be given a new key, moved off another command's key
   with a one-click swap, cleared, switched off, or put back to default
@@ -25,8 +52,53 @@ How releases are made, and what each channel receives, is in
   file tree). The stage sits beside the list on wide sheets and inline
   inside the picked row on narrow sheets so it never covers scrolling
   rows.
+- **Collapsible sections and centred blocks written the GitHub way.** A
+  `<details>` or `<div align>` whose body is Markdown, with its tags in
+  HTML blocks of their own, now folds or centres on the page: the summary
+  opens and closes the section (which writes nothing), a search or a jump
+  into it opens it, and the right-click menu writes `open` when the file
+  should start it open. Exports carry the real `<details open>`. A
+  ```` ```math ```` fence is typeset, and a `<picture>` shows the source for
+  the window's theme.
+- **Changes at four scopes.** The Changes rail compares everything
+  uncommitted, the staged part, the unstaged part, or what a commit did,
+  with older and newer commits a key away (`1`-`4`, `[` `]`). Rows show the
+  lines added and removed, a note part staged and part not is half marked,
+  and pressing a row opens it with its diff, whose bar switches scope too.
+- **One focused folder, followed everywhere.** With the tree focused on a
+  folder, Changes and Quick Open look inside it and Collapse Other Folders
+  says what it shut there; Focused Folder or Whole Vault
+  (`Alt+Command+A`) widens the view in front and back.
+- **A note deleted on disk can be restored, saved elsewhere, or let go.**
+  Restore writes it back even with nothing unsaved, Discard closes it with
+  Undo, and Reopen Closed File brings it back later in the session. A new
+  setting closes a clean note deleted on disk by itself.
 
 ### Changed
+
+- **Changes and the diff view choose like the rest of Noto.** A choice of
+  view is a row of words, the one in front underlined by the guide's ember
+  pen line, in place of a grey segmented track, boxed buttons and a second
+  segmented control; filters are quiet words with their counts. The axis
+  says Commits. The commit card says where the commit stands (3 of 128),
+  steps either way, lists the commits round it to go to by name, and shows
+  the message as written (subject, then the body with its own line breaks,
+  folded after three lines), with when, who, merge or first commit, and a
+  hash that copies. The diff's heads read Before and After with the hash in
+  git's own case.
+
+- **Updates are checked, and the check answers.** A new install asks GitHub
+  when Noto opens and once a day after; a settings file that already says
+  off keeps it. A check that finds a build puts a chip with the step and the
+  version in the title bar and a card under it, once per version, with
+  What's New, Download and Later. Check for Updates always answers in the
+  window, `You have the latest` included. Nothing is modal.
+- **Search in Notes follows the tree's focus.** With the tree focused on a
+  folder, the search looks inside it, with the same chip as Changes to widen
+  it to the vault; Option-Command-A switches both.
+- **One weight for every line icon.** Title bar, rail, Settings, Quick Open
+  and the info pane draw their icons at one stroke weight with round ends,
+  the weight of the mark's companions.
 
 - **Tables take Typora's keys.** Enter goes down the column with the cell's
   words selected, as Tab goes across, and from the last row it leaves the
@@ -45,8 +117,21 @@ How releases are made, and what each channel receives, is in
 - **Changes and the tree mark every file the tree shows.** A new or edited
   `.html`, code file or picture now carries its git mark and is listed in
   Changes, not only notes.
+- Source Code Mode keeps the caret on the same character, and the page at
+  the same height, going in and coming back; a caret scrolled out of sight
+  keeps the page instead.
+- Pressing a deleted note in Changes shows its diff instead of nothing.
 
 ### Fixed
+
+- **Reading git status no longer runs a program a folder's own config
+  names.** A folder that arrives with its `.git` (a zip, a copied disk) could
+  make the tree's marks and Changes run a clean filter or a textconv from its
+  config. Those drivers are switched off for Noto's reads; git-lfs,
+  git-crypt and drivers in your own global config are left alone.
+- **Changing a setting no longer forgets a build an update check found.**
+  Every settings write reset the updater, so the found build vanished from
+  Settings > Updates; only a change of track does now.
 
 - **A wiki link with a label stays in its table cell.** `[[target|label]]`
   split the cell at its pipe, so the row grew a column. It now reads as one
@@ -65,6 +150,8 @@ How releases are made, and what each channel receives, is in
   still finishing opening, Quick Open could lose the keys to that note;
   Escape then went to the note, the sheet stayed, and pressing Quick Open
   again closed it instead of opening it.
+- A wiki link written inside inline code or a code block is shown as the
+  code it is, not muted down to its label.
 
 ## [0.1.2] - 2026-12-05
 

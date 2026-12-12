@@ -34,6 +34,9 @@ import {
   type WorkspaceNoteHistoryReplyV1,
   type WorkspaceNotePassageReplyV1,
   type WorkspaceFolderHistoryReplyV1,
+  type WorkspaceGitScopeDiffReplyV1,
+  type WorkspaceGitScopeReplyV1,
+  type WorkspaceGitScopeV1,
   type WorkspaceFolderMemoryReplyV1,
   type WorkspaceUndoLinksReplyV1,
   type WorkspaceNoteMemoryReplyV1,
@@ -97,6 +100,7 @@ import {
 } from '../../shared/workspace/v1/entry-names';
 import { buildFileIndex } from './file-index';
 import { GitMarks, defaultGitRunner, findGit } from './git-marks';
+import { GitScopeReader } from './git-scope';
 import { NoteHistoryReader, systemBatchGit } from './git-history';
 import { MemoryHost, insideFolder, type MemoryWorker, type ReviewRequest } from './memory-host';
 import { applyRelink, linksInto, planRelink, undoRelink, type RelinkNote, type RelinkSources } from './relink-moves';
@@ -192,6 +196,15 @@ export class WorkspaceSession {
 
   /** Paths closed in this session, most recent last. */
   private closed: string[] = [];
+  /**
+   * Notes closed after their file was deleted on disk, by path, with the text
+   * they had as it would be written. Kept for the session: Undo and Reopen
+   * Closed File write one back where it was and open it. Never written
+   * anywhere until then.
+   */
+  private discarded = new Map<string, string>();
+  /** Write-backs under way, by path. */
+  private readonly puttingBack = new Map<string, Promise<void>>();
 
   /** The vault's graph, read once per version of its file. */
   private readonly graphCache = new GraphCache();
@@ -205,6 +218,11 @@ export class WorkspaceSession {
   /** A Stop Keeping Memory sheet is open: a second press does not stack another. */
   private turningOff = false;
   /** One reader for the window, so a note's history is walked once until HEAD moves. */
+  /** What changed at each git scope, for Changes. */
+  private readonly scopes = new GitScopeReader(
+    defaultGitRunner,
+    (relativePath) => isEditableFile(relativePath) || (this.codeViewer() && isViewableCodeFile(relativePath)),
+  );
   private readonly history = new NoteHistoryReader(
     defaultGitRunner,
     async () => { const binary = await findGit(); return binary === null ? null : systemBatchGit(binary); },
@@ -361,6 +379,7 @@ export class WorkspaceSession {
   async openPath(filePath: string): Promise<WorkspaceSessionOpenV1> {
     // A path a person typed, as Quick Open takes one, may start at the home folder; a shell would have spelled it out.
     const resolved = path.resolve(/^~(?:[\\/]|$)/.test(filePath) ? path.join(homedir(), filePath.slice(1)) : filePath);
+    await this.putBackDiscarded(resolved);
     /*
      * Notes go through file-truth. Everything else the code viewer recognises
      * opens read-only, without a markdown parse and without a save token, so
@@ -535,6 +554,47 @@ export class WorkspaceSession {
   }
 
   /**
+   * Write a discarded note back where it was, when it is asked for again and
+   * nothing has taken its place: a file made there since is never replaced.
+   */
+  private putBackDiscarded(resolved: string): Promise<void> {
+    // One write per path at a time: Undo and a click on the row together
+    // would otherwise both find the path free and the second would fail.
+    const running = this.puttingBack.get(resolved);
+    if (running) return running;
+    const work = this.writeBackDiscarded(resolved).finally(() => this.puttingBack.delete(resolved));
+    this.puttingBack.set(resolved, work);
+    return work;
+  }
+
+  private async writeBackDiscarded(resolved: string): Promise<void> {
+    const text = this.discarded.get(resolved);
+    if (text === undefined) return;
+    try {
+      await access(resolved);
+      // Something has taken the place since: it is never replaced.
+      this.discarded.delete(resolved);
+      return;
+    } catch {
+      // Still gone: written back below.
+    }
+    try {
+      await mkdir(path.dirname(resolved), { recursive: true });
+      await writeFile(resolved, text, { encoding: 'utf8', flag: 'wx' });
+      this.discarded.delete(resolved);
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code ?? 'unknown';
+      // Made there in the moment between: the file there wins, as above.
+      if (code === 'EEXIST') {
+        this.discarded.delete(resolved);
+        return;
+      }
+      // Kept for another try; the open goes on and says what it finds.
+      this.logger.log('discarded_write_back_failed', { code });
+    }
+  }
+
+  /**
    * Open the file closed most recently that still exists, Typora's Reopen
    * Closed File. Null when there is none, which the menu says nothing about:
    * the item simply does nothing, as Typora's does.
@@ -543,6 +603,7 @@ export class WorkspaceSession {
     while (this.closed.length > 0) {
       const candidate = this.closed.pop()!;
       try {
+        await this.putBackDiscarded(candidate);
         await access(candidate);
       } catch {
         continue;
@@ -567,10 +628,11 @@ export class WorkspaceSession {
    * does and what the eye expects. Closing the last tab leaves the empty state
    * rather than quitting, so an accidental close is not destructive.
    */
-  close(filePath: string, options: { readonly remember?: boolean } = {}): void {
+  close(filePath: string, options: { readonly remember?: boolean; readonly keep?: string } = {}): void {
     const resolved = path.resolve(filePath);
     const document = this.documents.get(resolved);
     if (!document) return;
+    if (options.keep !== undefined) this.discarded.set(resolved, options.keep);
 
     const order = [...this.documents.keys()];
     const index = order.indexOf(resolved);
@@ -2162,6 +2224,28 @@ export class WorkspaceSession {
       return { version: NOTO_WORKSPACE_VERSION, state: real === null ? 'outside' : 'unavailable', memory: null };
     }
     return this.memory.about(real);
+  }
+
+  /** What changed in the open folder at one scope; see `git-scope.ts`. */
+  async gitScope(scope: WorkspaceGitScopeV1, back: number): Promise<WorkspaceGitScopeReplyV1> {
+    const root = this.folderRoot;
+    if (root === null) {
+      return { version: NOTO_WORKSPACE_VERSION, state: 'not-git', scope, back, files: [], commit: null, more: false, truncated: false, total: null, nearby: [] };
+    }
+    const started = Date.now();
+    const reply = await this.scopes.files(root, scope, back);
+    this.logger.log('git_scope', { scope, back, outcome: reply.state, files: reply.files.length, ms: Date.now() - started });
+    return reply;
+  }
+
+  /** A note's two texts at one scope; only a note the scope lists under the open folder is read. */
+  async gitScopeDiff(target: string, scope: WorkspaceGitScopeV1, back: number): Promise<WorkspaceGitScopeDiffReplyV1> {
+    const none: WorkspaceGitScopeDiffReplyV1 = { version: NOTO_WORKSPACE_VERSION, found: false, before: null, after: null, beforeLabel: '', afterLabel: '' };
+    const root = this.folderRoot;
+    if (root === null) return none;
+    // A deleted note has no real path to resolve; its folder does.
+    const real = await realpath(path.dirname(path.resolve(target))).then((folder) => path.join(folder, path.basename(target))).catch(() => null);
+    return real === null ? none : this.scopes.texts(root, real, scope, back);
   }
 
   /** The newest commits under a folder; see `git-history.ts`. */

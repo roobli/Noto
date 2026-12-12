@@ -7,7 +7,11 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { findWikiLinks } from '../../src/renderer/editor/noto/wiki-link-plugin';
+import { EditorState } from 'prosemirror-state';
+import type { Node as ProseNode } from 'prosemirror-model';
+import type { DecorationSet } from 'prosemirror-view';
+import { notoSchema } from '../../src/shared/markdown/v3/pm/schema';
+import { findWikiLinks, wikiLinkKey, wikiLinkPlugin } from '../../src/renderer/editor/noto/wiki-link-plugin';
 
 const targets = (text: string) => findWikiLinks(text, 0).map((match) => match.target);
 
@@ -88,5 +92,31 @@ describe('finding wiki links', () => {
 
   it('still decorates real note paths and labelled links', () => {
     expect(targets('[[note]] and [[path/note|title]]')).toEqual(['note', 'path/note']);
+  });
+});
+
+describe('wiki links inside code', () => {
+  // `[[a|b]]` written as inline code, or in a fence, is text about a link,
+  // not a link: drawn whole, never muted down to its label.
+  const decorated = (doc: ProseNode) => {
+    const plugin = wikiLinkPlugin({ onFollow: () => {} });
+    const state = EditorState.create({ schema: notoSchema, doc, plugins: [plugin] });
+    return (wikiLinkKey.getState(state) as DecorationSet).find().map((one) => state.doc.textBetween(one.from, one.to));
+  };
+  const s = notoSchema;
+
+  it('leaves inline code alone, and still draws a link beside it', () => {
+    const doc = s.node('doc', null, [s.node('paragraph', null, [
+      s.text('[[a|b]]', [s.mark('inline_code')]),
+      s.text(' and [[c|d]]'),
+    ])]);
+    const parts = decorated(doc);
+    expect(parts).not.toContain('a|');
+    expect(parts).toContain('c|');
+  });
+
+  it('leaves a code block alone', () => {
+    const doc = s.node('doc', null, [s.node('code_block', null, [s.text('[[a|b]]')])]);
+    expect(decorated(doc)).toEqual([]);
   });
 });

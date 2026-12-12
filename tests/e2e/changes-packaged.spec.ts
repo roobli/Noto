@@ -78,9 +78,142 @@ async function capture(app: ElectronApplication, file: string): Promise<void> {
   writeFileSync(file, Buffer.from(png, 'base64'));
 }
 
+async function invokeMenu(app: ElectronApplication, id: string): Promise<void> {
+  await app.evaluate(({ Menu }, wanted) => {
+    const find = (items: Electron.MenuItem[]): Electron.MenuItem | null => {
+      for (const item of items) {
+        if (item.id === wanted) return item;
+        const nested = item.submenu ? find(item.submenu.items) : null;
+        if (nested) return nested;
+      }
+      return null;
+    };
+    const target = find(Menu.getApplicationMenu()!.items);
+    if (!target) throw new Error(`no menu item ${wanted}`);
+    target.click();
+  }, id);
+}
+
 const toggle = (page: Page) => page.locator('[data-testid="rail-page-toggle"][data-page="dev.lr00rl.noto.changes:changes"]');
 
 test.describe('the Changes page', () => {
+  test('follows the folder the tree is focused on, and widens to the whole vault on one key', async () => {
+    const vault = changedVault();
+    const { app, page } = await launch(vault);
+    try {
+      // Focus the tree on Work, which holds two of the three changes.
+      await page.locator(`[data-testid="tree-directory"][data-path="${path.join(vault, 'Work').replace(/\\/g, '\\\\')}"]`).click({ modifiers: ['Alt'] });
+      await expect(page.locator('[data-testid="tree-focusbar"]')).toBeVisible();
+      await toggle(page).click();
+      const view = page.getByTestId('rail-plugin-view');
+      await expect(view.getByTestId('changes-scope-chip')).toHaveText('Work');
+      await expect(view.getByTestId('changes-scope')).toContainText('2 of 3');
+      await expect(view.getByTestId('changes-file')).toHaveCount(2);
+      await expect(view.getByTestId('changes-summary')).toHaveText('1 changed · 1 new');
+
+      // The chip, or the key, widens Changes to the vault, and back.
+      await view.getByTestId('changes-scope-chip').click();
+      await expect(view.getByTestId('changes-scope-chip')).toHaveText('Whole vault');
+      await expect(view.getByTestId('changes-file')).toHaveCount(3);
+      await invokeMenu(app, 'scope-whole-vault');
+      await expect(view.getByTestId('changes-scope-chip')).toHaveText('Work');
+      await expect(view.getByTestId('changes-file')).toHaveCount(2);
+
+      // Quick Open opens inside the focus, and the key widens it.
+      await invokeMenu(app, 'quick-open');
+      await expect(page.getByTestId('quick-scope')).toHaveText('Work');
+      await expect(page.getByTestId('quick-result').filter({ hasText: 'kept' })).toHaveCount(0);
+      await expect(page.getByTestId('quick-result').filter({ hasText: 'audit' })).toHaveCount(1);
+      await invokeMenu(app, 'scope-whole-vault');
+      await expect(page.getByTestId('quick-scope-whole')).toBeVisible();
+      await expect(page.getByTestId('quick-result').filter({ hasText: 'kept' })).toHaveCount(1);
+      await page.getByTestId('quick-scope-whole').click();
+      await expect(page.getByTestId('quick-scope')).toHaveText('Work');
+      await page.keyboard.press('Escape');
+
+      // Collapse works inside the focus, says so, and keeps it: the tree
+      // comes back to the front still focused, after all the widening above.
+      await invokeMenu(app, 'tree-collapse-all');
+      await expect(page.getByTestId('status-notice')).toContainText('The focus stays.');
+      await expect(page.locator('[data-testid="tree-focusbar"]')).toBeVisible();
+    } finally {
+      await app.close();
+    }
+  });
+
+  test('compares at four scopes: everything uncommitted, staged, unstaged, and each commit', async () => {
+    const vault = scratch('scopes');
+    git(vault, 'init', '-q');
+    write(path.join(vault, 'plan.md'), '# Plan\n\nOne.\n');
+    git(vault, 'add', '-A');
+    git(vault, 'commit', '-q', '-m', 'first');
+    write(path.join(vault, 'plan.md'), '# Plan\n\nOne.\n\nTwo.\n');
+    git(vault, 'add', '-A');
+    git(vault, 'commit', '-q', '-m', 'second');
+    write(path.join(vault, 'plan.md'), '# Plan\n\nOne, staged.\n\nTwo.\n');
+    git(vault, 'add', 'plan.md');
+    write(path.join(vault, 'plan.md'), '# Plan\n\nOne, staged.\n\nTwo, not staged.\n');
+    write(path.join(vault, 'fresh.md'), '# Fresh\n');
+    const { app, page } = await launch(vault);
+    try {
+      await toggle(page).click();
+      const view = page.getByTestId('rail-plugin-view');
+      // The counts beside each scope, and the part-staged note half marked.
+      await expect(view.getByTestId('changes-scope-all')).toContainText('2');
+      await expect(view.getByTestId('changes-scope-staged')).toContainText('1');
+      await expect(view.getByTestId('changes-scope-unstaged')).toContainText('2');
+      const plan = view.locator('[data-testid="changes-file"]').filter({ hasText: 'plan.md' });
+      await expect(plan).toHaveAttribute('data-half', 'true');
+      await expect(plan.locator('.changes-stat')).toHaveText('+2−2');
+
+      await view.getByTestId('changes-scope-staged').click();
+      await expect(view.getByTestId('changes-file')).toHaveCount(1);
+      await expect(plan.locator('.changes-stat')).toHaveText('+1−1');
+      // The keys, with the page holding them: 3 unstaged, 4 the last commit, [ ] through history.
+      await page.keyboard.press('3');
+      await expect(view.getByTestId('changes-file')).toHaveCount(2);
+      await page.keyboard.press('4');
+      await expect(view.getByTestId('changes-commit-subject')).toHaveText('second');
+      await page.keyboard.press('[');
+      await expect(view.getByTestId('changes-commit-subject')).toHaveText('first');
+      await expect(plan).toHaveAttribute('data-change', 'new');
+      await page.keyboard.press(']');
+      await expect(view.getByTestId('changes-commit-subject')).toHaveText('second');
+      // Where it stands, and the commits round it, to go to by name.
+      await expect(view.getByTestId('changes-commit-position')).toContainText('1 of 2');
+      await view.getByTestId('changes-commit-position').click();
+      await expect(view.getByTestId('changes-commit-list').getByRole('option')).toHaveCount(2);
+      await view.getByTestId('changes-commit-list').getByRole('option', { name: /first/ }).click();
+      await expect(view.getByTestId('changes-commit-subject')).toHaveText('first');
+      await expect(view.getByTestId('changes-commit-position')).toContainText('2 of 2');
+      await expect(view.getByTestId('changes-commit-list')).toHaveCount(0);
+      await view.getByTestId('changes-commit-newer').click();
+      await expect(view.getByTestId('changes-commit-subject')).toHaveText('second');
+      await expect(view.getByTestId('changes-commit-newer')).toHaveAttribute('aria-disabled', 'true');
+      // The keys stay with the page after a step, and go no further than the oldest commit.
+      await page.keyboard.press('[');
+      await page.keyboard.press('[');
+      await page.keyboard.press('[');
+      await expect(view.getByTestId('changes-commit-subject')).toHaveText('first');
+      await expect(view.getByTestId('changes-commit-position')).toContainText('2 of 2');
+      await page.keyboard.press(']');
+      await expect(view.getByTestId('changes-commit-subject')).toHaveText('second');
+
+      // A note's diff at the commit, and the sheet's own scope buttons.
+      await plan.click();
+      await expect(page.getByTestId('version-diff-detail')).toContainText('second');
+      await expect(page.getByTestId('version-diff-scope-commit')).toHaveAttribute('aria-pressed', 'true');
+      await expect(page.getByTestId('version-diff')).toContainText('Two.');
+      await page.getByTestId('version-diff-scope-staged').click();
+      await expect(page.getByTestId('version-diff-detail')).toHaveText('Staged');
+      await expect(page.getByTestId('version-diff')).toContainText('One, staged.');
+      await expect(view.getByTestId('changes-scope-staged')).toHaveAttribute('aria-pressed', 'true');
+      if (SHOTS) await capture(app, path.join(SHOTS, 'changes-scopes.png'));
+    } finally {
+      await app.close();
+    }
+  });
+
   test('lists only the changed notes, counts them, and opens one', async () => {
     const vault = changedVault();
     const { app, page } = await launch(vault);
@@ -96,13 +229,20 @@ test.describe('the Changes page', () => {
       await expect(view.getByTestId('changes-folder').filter({ hasText: 'Work / Acme / 研发组 / TODO' })).toBeVisible();
       await expect(view.getByTestId('changes-file')).toHaveCount(3);
       await expect(view.locator('[data-testid="changes-file"][data-change="new"]')).toContainText('es-index.md');
-      const gone = view.locator('[data-testid="changes-file"][data-change="deleted"]');
-      await expect(gone).toHaveAttribute('aria-disabled', 'true');
       if (SHOTS) await capture(app, path.join(SHOTS, 'changes-light.png'));
 
+      // A note pressed opens, with its diff at the scope over the page.
       await view.locator('[data-testid="changes-file"][data-change="modified"]').click();
       await expect(page.locator('.titlebar')).toContainText('audit.md');
       await expect(view.locator('[data-testid="changes-file"][data-change="modified"]')).toHaveAttribute('aria-current', 'true');
+      await expect(page.getByTestId('version-diff-detail')).toHaveText('Uncommitted');
+      await expect(page.getByTestId('version-diff-scope-all')).toHaveAttribute('aria-pressed', 'true');
+      await page.keyboard.press('Escape');
+      await expect(page.getByTestId('version-diff')).toHaveCount(0);
+      // A deleted note has no file to open: its diff is shown alone.
+      await view.locator('[data-testid="changes-file"][data-change="deleted"]').click();
+      await expect(page.getByTestId('version-diff')).toContainText('Gone');
+      await page.keyboard.press('Escape');
 
       // A folder folds; the tree is the page's own, not the shell's.
       await view.getByTestId('changes-folder').filter({ hasText: 'Work / Acme' }).click();
@@ -178,7 +318,6 @@ test.describe('the Changes page', () => {
       await expect.poll(copied).toBe(path.dirname(audit));
 
       // A deleted note has no file for the menu to act on.
-      // Its row is aria-disabled, which a pointer in the test will not press, so the event is sent.
       await view.locator('[data-testid="changes-file"][data-change="deleted"]').dispatchEvent('contextmenu');
       await page.waitForTimeout(400);
       expect(await menus()).toHaveLength(2);

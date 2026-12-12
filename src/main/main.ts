@@ -54,6 +54,8 @@ import { installApplicationMenu, sendPasteText } from './workspace/menu';
 import { registerWorkspaceHandlers } from './workspace/register-workspace-handlers';
 import { registerAssetHandlers } from './workspace/register-asset-handlers';
 import { AppUpdater } from './updates/app-updater';
+import { applyAppIcon } from './app-icon';
+import { UPDATE_CHECK_EVERY_MS } from '../shared/updates/v1/contracts';
 import { portableDataDirectory, runsPortable } from './portable';
 import { registerUpdateHandlers } from './updates/register-update-handlers';
 import { useSha256 } from '../shared/sha256';
@@ -480,6 +482,8 @@ async function run(): Promise<void> {
     getAutoDownload: () => settings.current().autoDownloadUpdates,
     portable: runsPortable(portableInput),
   });
+  /** The update track the updater was last set to, so only a change of track resets what it found. */
+  let updateTrack = settings.current().updateChannel;
   session = new WorkspaceSession(
     createStore, recent, () => editorWindow, logger, recentFolders,
     () => settings.current().treeSort,
@@ -1045,7 +1049,13 @@ async function run(): Promise<void> {
         // what you have is stale.
         session?.announceTreeChanged();
       }
-      updater.applyPreferences();
+      // Only a change of track makes a found build stale; any other setting
+      // written must not wipe the chip that says one is out.
+      if (reply.settings.updateChannel !== updateTrack) {
+        updateTrack = reply.settings.updateChannel;
+        updater.applyPreferences();
+      }
+      applyAppIcon(editorWindow, reply.settings);
     },
   });
   registerUpdateHandlers({
@@ -1068,12 +1078,20 @@ async function run(): Promise<void> {
   nativeTheme.on('updated', () => {
     if (settings.current().theme === 'system') syncWindowChromeTheme('system');
   });
-  // Optional quiet launch check. Finds nothing → stays silent; Settings shows status.
-  if (settings.current().checkUpdatesOnLaunch) {
+  applyAppIcon(window, settings.current());
+  nativeTheme.on('updated', () => applyAppIcon(editorWindow, settings.current()));
+  // A check when Noto opens and once a day after, while the setting is on.
+  // One that finds nothing says nothing; one that finds a build puts a chip in
+  // the title bar. Test builds ask only when a test says so, so a run never
+  // waits on the network.
+  const checksUpdates = () => settings.current().checkUpdatesOnLaunch
+    && (__NTO_PACKAGE_VARIANT__ !== 'e2e' || process.env.NOTO_E2E_UPDATE_CHECKS === '1');
+  if (checksUpdates()) {
     window.webContents.once('did-finish-load', () => {
       void updater.check('launch').catch(() => logger.log('update_launch_check_failed', {}));
     });
   }
+  updater.every(UPDATE_CHECK_EVERY_MS, checksUpdates);
   const disposeRendererAuthority = () => {
     const leases = rendererLeaseBridge.activeLeases();
     rendererLeaseBridge.rendererDisposed();

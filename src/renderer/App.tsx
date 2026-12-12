@@ -59,6 +59,7 @@ import { TagBrowser, type TagBrowserView } from './TagBrowser';
 import { parseTagsFromMarkdown } from '../shared/tags/parse';
 import { WorkspaceRail, type RailView } from './WorkspaceRail';
 import { SourceMode } from './SourceMode';
+import type { ModeAnchor } from './source-anchor';
 import { TableDialog } from './TableDialog';
 import { ReloadConfirmDialog } from './ReloadConfirmDialog';
 import { LeaveUnsavedDialog, type LeaveChoice } from './LeaveUnsavedDialog';
@@ -97,11 +98,23 @@ import { RendererPluginClient } from './plugins/RendererPluginClient';
 import { PluginCenter } from './plugins/PluginCenter';
 import { createPluginSnapshotStream } from './plugins/plugin-snapshot-stream';
 import { restoreSettingsExitFocus, type PluginSnapshotAvailability } from './plugins/plugin-center-state';
+import { About, copyText, openLink, runtimeInfo, type AboutView } from './about/About';
+import { WhatsNew } from './about/WhatsNew';
+import { UpdateCard } from './about/UpdateCard';
+import { SheetBoundary } from './about/SheetBoundary';
+import { insideFolder } from './inside-folder';
+import { BrandMark, SeedHead, StepGlyph } from './brand/Brand';
+import { BUILD, problemReportUrl, versionInfo } from '../shared/build-info';
+import type { UpdateStatusV1 } from '../shared/updates/v1/contracts';
 
 const rid = (prefix: string) => `${prefix}:${crypto.randomUUID()}`;
 
 /** Where the edition of What Noto Can Do last opened is kept: a view of this machine's, nothing to sync. */
 const GUIDE_SEEN_KEY = 'noto.guide-seen';
+/** The newest build an update card has been shown for, so each is told once. */
+const UPDATE_TOLD_KEY = 'noto.update-told';
+/** The version that last ran, so the first launch of a new one opens What's New. */
+const LAST_VERSION_KEY = 'noto.last-version';
 
 /**
  * Why a picture was not added, said in words rather than as a code.
@@ -191,7 +204,7 @@ const durableRecoveryAttention =
  */
 const externalStateMessages: Partial<Record<UiState, string>> = {
   'Changed on disk': 'Another program wrote this file. Your unsaved changes are still here, and reloading replaces them with what is on disk.',
-  'File removed': 'This file is no longer on disk. What is on screen is the only copy, and saving writes it back.',
+  'File removed': 'This file is no longer on disk. What is on screen is the only copy.',
 };
 
 /** Where the rail stops being a column and lies over the document instead. */
@@ -356,6 +369,13 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
   const [guideFocusCmd, setGuideFocusCmd] = useState<string | null>(null);
   /** Read-only Developer Console sheet (`Option+Cmd+I` / `Ctrl+Alt+I`). */
   const [debugConsole, setDebugConsole] = useState(false);
+  /** About Noto, at one of its views, or closed. */
+  const [aboutView, setAboutView] = useState<AboutView | null>(null);
+  const [whatsNew, setWhatsNew] = useState(false);
+  /** What the updater last said, and whether its card is up under the title bar. */
+  const [updateStatus, setUpdateStatus] = useState<UpdateStatusV1 | null>(null);
+  const [updateCard, setUpdateCard] = useState(false);
+  const updateSeenRef = useRef<{ checkedAt: string | null; told: string | null }>({ checkedAt: null, told: null });
   /**
    * The edition of What Noto Can Do last opened on this machine. Anyone who
    * has not opened it since the list became the guide saw the first; what
@@ -369,6 +389,54 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
     setGuideFocusCmd(null);
     setGuideSeen(GUIDE_EDITION);
     try { window.localStorage.setItem(GUIDE_SEEN_KEY, String(GUIDE_EDITION)); } catch { /* Shown again next time, which is harmless. */ }
+  }, []);
+
+  /**
+   * The updater's word, from main. A check the reader asked for always gets
+   * the card; one Noto ran by itself gets it only when it found a build, once
+   * per version, remembered so a restart does not say it again.
+   */
+  useEffect(() => {
+    try { updateSeenRef.current.told = window.localStorage.getItem(UPDATE_TOLD_KEY); } catch { /* Nothing told yet. */ }
+    const hear = (status: UpdateStatusV1) => {
+      setUpdateStatus(status);
+      const seen = updateSeenRef.current;
+      if (status.phase === 'checking') {
+        if (status.reason === 'manual') setUpdateCard(true);
+        return;
+      }
+      if (status.checkedAt === seen.checkedAt) return;
+      seen.checkedAt = status.checkedAt;
+      if (status.reason === 'manual') { setUpdateCard(true); return; }
+      if (status.phase === 'available' && status.availableVersion && status.availableVersion !== seen.told) {
+        seen.told = status.availableVersion;
+        try { window.localStorage.setItem(UPDATE_TOLD_KEY, status.availableVersion); } catch { /* Told again next time. */ }
+        setUpdateCard(true);
+      }
+    };
+    const unsubscribe = window.notoUpdates.onChanged(hear);
+    // A launch check can finish before this window listens: what it found is
+    // judged the same way, so its card is not lost.
+    void window.notoUpdates.status({ version: 1, requestId: rid('update-status') }).then((reply) => {
+      if (reply.ok) hear(reply.value);
+    });
+    return unsubscribe;
+  }, []);
+
+  const updateCall = useCallback((what: 'check' | 'openRelease' | 'install') => {
+    void window.notoUpdates[what]({ version: 1, requestId: rid(`update-${what}`) }).then((reply) => {
+      if (reply.ok) setUpdateStatus(reply.value);
+    });
+  }, []);
+
+  /** The first launch of a version newer than the last one run opens What's New, once. */
+  useEffect(() => {
+    let last: string | null = null;
+    try {
+      last = window.localStorage.getItem(LAST_VERSION_KEY);
+      window.localStorage.setItem(LAST_VERSION_KEY, BUILD.version);
+    } catch { return; }
+    if (last !== null && last !== BUILD.version && BUILD.version !== '0.0.0') setWhatsNew(true);
   }, []);
   /** Typora's Insert Table dialog, open or not. */
   const [tableDialog, setTableDialog] = useState(false);
@@ -384,6 +452,26 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
   sourceModeRef.current = sourceMode;
   /** Pushes the source view's pending text into the document, before a save. */
   const sourceFlushRef = useRef<(() => void) | null>(null);
+  /**
+   * The caret and the view carried across a switch of Source Code Mode, read
+   * on the side being left just before it goes: entering, from the rendered
+   * note; leaving, from the source text, whose field is gone by the time its
+   * unmount runs.
+   */
+  const sourceEnterAnchorRef = useRef<ModeAnchor | null>(null);
+  const sourceLeaveAnchorRef = useRef<ModeAnchor | null>(null);
+  const sourceAnchorReadRef = useRef<(() => ModeAnchor | null) | null>(null);
+  const registerSourceAnchor = useCallback((read: (() => ModeAnchor | null) | null) => { sourceAnchorReadRef.current = read; }, []);
+  /** Set when leaving Source Code Mode put the page back by anchor, for the reading place to yield to. */
+  const sourcePlacedRef = useRef(false);
+  const takeSourceLeaveAnchor = useCallback(() => {
+    const anchor = sourceLeaveAnchorRef.current;
+    sourceLeaveAnchorRef.current = null;
+    sourceEnterAnchorRef.current = null;
+    return anchor;
+  }, []);
+  /** Only once the anchor has actually put the page back does the reading place yield to it. */
+  const markSourcePlaced = useCallback(() => { sourcePlacedRef.current = true; }, []);
   /** A note that should take the keys as soon as its editor is built: a new one just named. */
   const focusWhenReadyRef = useRef<string | null>(null);
   // Undo and Redo while Source Code Mode is open belong to its text.
@@ -414,6 +502,9 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
    * switch, not a note's lease, so they are there with no note open.
    */
   const [slotState] = useState(() => new ShellState());
+  /** The tree's focus and whether the rail's views look past it, kept in step with the shell. */
+  const [railScope, setRailScope] = useState(() => slotState.host.scope());
+  useEffect(() => slotState.host.subscribe(() => setRailScope(slotState.host.scope())), [slotState]);
   const shellRunning = useRef(new Map<string, Disposer>());
   useEffect(() => {
     const enabled = new Set(pluginSnapshots.filter((snapshot) => snapshot.desiredEnabled).map((snapshot) => snapshot.id));
@@ -698,6 +789,8 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
   }, []);
   useEffect(() => () => { if (saveToastTimerRef.current !== null) clearTimeout(saveToastTimerRef.current); }, []);
   const [noticeAction, setNoticeAction] = useState<{ label: string; run: () => void } | null>(null);
+  /** The action is about the session, not the note in front (Undo of a discard closes that note). */
+  const noticeLastsRef = useRef(false);
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | null = null;
     const onNotice = (event: Event) => {
@@ -708,6 +801,7 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
       const action = typeof detail === 'object' && detail !== null ? (detail as { action?: { label: string; run: () => void } }).action : undefined;
       setNotice(message);
       setNoticeAction(action && typeof action.run === 'function' ? action : null);
+      noticeLastsRef.current = typeof detail === 'object' && detail !== null && (detail as { lasting?: unknown }).lasting === true;
       if (timer) clearTimeout(timer);
       timer = setTimeout(() => { setNotice(null); setNoticeAction(null); }, action ? 9000 : 2600);
     };
@@ -733,7 +827,7 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
   // another note, or Source Code Mode, is in front, the button would act on
   // a note the reader is not looking at.
   useEffect(() => {
-    setNoticeAction(null);
+    if (!noticeLastsRef.current) setNoticeAction(null);
   }, [activeId, sourceMode]);
   /**
    * Quick open, and whether it was opened by typing two brackets.
@@ -828,6 +922,44 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
       pendingSource: editor.pendingSourceMarkdown,
     });
   }, []);
+  /**
+   * Let go of a note whose file was deleted on disk: its tab closes and main
+   * keeps the text, as it would be written, for the rest of the session.
+   * Undo in the status line, or Reopen Closed File later, writes it back
+   * where it was and opens it. `closed` is the same, done on the reader's
+   * standing instruction for a note with nothing unsaved.
+   */
+  const discardRemovedRef = useRef<(documentId: string, why: 'discarded' | 'closed') => void>(() => {});
+  discardRemovedRef.current = (documentId, why) => {
+    const entry = docsRef.current.get(documentId);
+    const editor = editorsRef.current.get(documentId);
+    if (!entry || !editor || entry.state !== 'File removed') return;
+    const filePath = entry.opened.path;
+    const text = sourceModeText({
+      dirty: editor.isDirty,
+      fileText: entry.document.text,
+      reconstructed: editor.getMarkdown(),
+      hasFinalNewline: editor.envelope.hasFinalNewline,
+      pendingSource: editor.pendingSourceMarkdown,
+    });
+    const crlf = editor.envelope.lineEnding === 'crlf' ? text.replace(/\r?\n/g, '\r\n') : text;
+    const written = entry.document.envelope.bom === 'utf8' ? `\uFEFF${crlf}` : crlf;
+    const name = filePath.split(/[\\/]/).pop() ?? filePath;
+    void window.notoWorkspace.closeTab({ version: 1, requestId: rid('tab-discard'), path: filePath, keep: written })
+      .then((result) => {
+        if (!result.ok) {
+          setLocalMessage(`${name} could not be closed: ${result.error.message}`);
+          return;
+        }
+        window.dispatchEvent(new CustomEvent('noto:notice', {
+          detail: {
+            message: why === 'closed' ? `Closed ${name}: deleted on disk` : `Discarded ${name}`,
+            lasting: true,
+            action: { label: 'Undo', run: () => { void openPathRef.current(filePath); } },
+          },
+        }));
+      });
+  };
   /**
    * Two versions of the note in front, opened by a plugin (History, from the
    * info pane), in the same view as the unsaved changes. One view at a time:
@@ -1037,8 +1169,11 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
     const apply = () => {
       const resolved = settings.theme === 'system' ? (media.matches ? 'dark' : 'light') : settings.theme;
       setTheme(resolved);
+      const changed = globalThis.document.documentElement.dataset.theme !== resolved;
       globalThis.document.documentElement.dataset.theme = resolved;
       globalThis.document.documentElement.style.colorScheme = resolved;
+      // A `<picture>` in a note picks its source by the theme.
+      if (changed) for (const editor of editorsRef.current.values()) editor.refreshImages();
     };
     apply();
     // Following the system means reacting when it changes, not only at launch.
@@ -1437,6 +1572,15 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
      */
     const unsubscribeExternal = window.notoFileTruth.onExternalChange((event) => {
       if (!active) return;
+      // A clean note deleted on disk closes by itself when asked to. Decided
+      // here, once, rather than in the updater below, which React may run
+      // twice; done after the render that marks it removed.
+      if (event.kind === 'missing') {
+        const before = docsRef.current.get(event.documentId);
+        if (before && !before.dirty && settingsRef.current.closeRemovedNotes) {
+          setTimeout(() => discardRemovedRef.current(event.documentId, 'closed'), 0);
+        }
+      }
       setDocs((current) => {
         const existing = current.get(event.documentId);
         if (!existing) return current;
@@ -1674,6 +1818,11 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
     editorsReady,
     paused: sourceMode || codeView !== null,
     jumping: () => pendingMatchRef.current !== null,
+    placedOnReturn: () => {
+      const placed = sourcePlacedRef.current;
+      sourcePlacedRef.current = false;
+      return placed;
+    },
   });
 
   /** The folders opened before, refreshed whenever one is. */
@@ -1853,7 +2002,7 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
    * (a note just left). Everything is read for that note, its editor and its
    * save token, so a save started as the reader moves on lands on its own note.
    */
-  const save = async (targetId?: string) => {
+  const save = async (targetId?: string, options?: { readonly force?: boolean }) => {
     // Captured with the editor: the reply may come back after the reader has
     // moved to another note, and must land on this one.
     const documentId = targetId ?? activeIdRef.current;
@@ -1877,7 +2026,9 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
       if (dirty && documentId) saveAgainRef.current = documentId;
       return;
     }
-    if (!dirty) return;
+    // Restore writes a note whose file was deleted even with nothing unsaved:
+    // the store recreates the path from what it accepted last.
+    if (!dirty && options?.force !== true) return;
     fileTruthBusyRef.current = true;
     let capture: ReturnType<NotoEditor['captureSaveTicket']>;
     let base: NotoDocumentWire;
@@ -2283,6 +2434,18 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
         if (!result.ok) return null;
         const { version: _version, ...history } = result.value;
         return history;
+      },
+      scope: async (scope, back) => {
+        const result = await window.notoWorkspace.gitScope({ version: 1, requestId: rid('git-scope'), scope, back });
+        if (!result.ok) return null;
+        const { version: _version, ...answer } = result.value;
+        return answer;
+      },
+      scopeTexts: async (filePath, scope, back) => {
+        const result = await window.notoWorkspace.gitScopeDiff({ version: 1, requestId: rid('git-scope-diff'), path: filePath, scope, back });
+        if (!result.ok) return null;
+        const { version: _version, ...texts } = result.value;
+        return texts;
       },
     });
     slotState.setMemoryBackend({
@@ -2758,6 +2921,14 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
 
   /** Bumped to shut every folder but the current note's, which the tree watches for. */
   const [treeCollapse, setTreeCollapse] = useState(0);
+  /** The folder the tree is focused on, which Changes and Quick Open follow; null for the whole open folder. */
+  const [treeFocused, setTreeFocused] = useState<string | null>(null);
+  const onTreeFocusChange = useCallback((folder: string | null) => {
+    setTreeFocused(folder);
+    slotState.update({ focused: folder });
+  }, [slotState]);
+  /** Bumped by Alt-Command-A with Quick Open in front. */
+  const [quickWide, setQuickWide] = useState(0);
   /** A folder the tree should focus on, asked for from its row menu; the token tells one ask from the next. */
   const [treeFocus, setTreeFocus] = useState<{ readonly path: string; readonly token: number } | null>(null);
   useEffect(() => window.notoWorkspace.onFocusFolder((event) => {
@@ -3234,6 +3405,30 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
         // The order is main's, so the tree has to ask again to see it.
         setTreeVersion((current) => ({ token: current.token + 1, only: null }));
         break;
+      // About and What's New are one sheet at a time, so one Escape closes one.
+      case 'about':
+        setWhatsNew(false);
+        setAboutView((current) => (current === 'about' ? null : 'about'));
+        break;
+      case 'open-source-licenses':
+        setWhatsNew(false);
+        setAboutView('components');
+        break;
+      case 'whats-new':
+        setAboutView(null);
+        setWhatsNew((open) => !open);
+        break;
+      case 'keyboard-shortcuts':
+        openSettings('shortcuts');
+        break;
+      case 'copy-version-info': {
+        void copyText(versionInfo(runtimeInfo()))
+          .then((done) => setLocalMessage(done ? 'Version info copied.' : 'Could not copy the version info. About Noto shows it to select.'));
+        break;
+      }
+      case 'report-problem':
+        openLink(problemReportUrl(versionInfo(runtimeInfo())));
+        break;
       case 'shortcuts':
         setPrefs((current) => ({ ...current, open: false }));
         setQuickOpen((current) => ({ ...current, open: false }));
@@ -3246,13 +3441,41 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
         setQuickOutline({ open: false, initialQuery: '', fromQuickOpen: false });
         setDebugConsole((open) => !open);
         break;
+      case 'scope-whole-vault': {
+        // The view in front between the tree's focus and the whole vault:
+        // Quick Open while it is open, else the views in the rail.
+        if (quickOpen.open) {
+          setQuickWide((current) => current + 1);
+          break;
+        }
+        const scope = slotState.host.scope();
+        if (scope.focus === null) {
+          window.dispatchEvent(new CustomEvent('noto:notice', { detail: 'The tree is not focused on a folder, so everything is in view already.' }));
+          break;
+        }
+        slotState.host.setScopeWide(!scope.wide);
+        window.dispatchEvent(new CustomEvent('noto:notice', {
+          detail: scope.wide
+            ? `Changes and Search in Notes are back inside ${scope.focus.split(/[\\/]/).filter(Boolean).pop() ?? scope.focus}.`
+            : 'Changes and Search in Notes look at the whole vault. The tree keeps its focus.',
+        }));
+        break;
+      }
       case 'tree-collapse-all':
         setRail((current) => ({ ...current, open: true, view: 'files', returnView: null }));
         setTreeCollapse((current) => current + 1);
         break;
       case 'source-code-mode':
         setQuickOutline({ open: false, initialQuery: '', fromQuickOpen: false });
-        if (editorRef.current) setSourceMode((current) => !current);
+        if (editorRef.current) {
+          const scroller = window.document.getElementById('document-canvas');
+          if (sourceModeRef.current) {
+            sourceLeaveAnchorRef.current = sourceAnchorReadRef.current?.() ?? null;
+          } else {
+            sourceEnterAnchorRef.current = scroller ? editorRef.current.caretAnchor(scroller) : null;
+          }
+          setSourceMode((current) => !current);
+        }
         break;
       case 'table-insert':
         // Typora asks how big first.
@@ -3546,6 +3769,14 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
             open={rail.open}
             search={{
               onSearch: searchContent,
+              focus: folder.root && railScope.focus && insideFolder(railScope.focus, folder.root)
+                ? {
+                    scope: railScope.focus.slice(folder.root.length).replace(/^[\\/]+/, '').replace(/\\/g, '/'),
+                    name: railScope.focus.split(/[\\/]/).filter(Boolean).pop() ?? railScope.focus,
+                    wide: railScope.wide,
+                    onWide: (wide: boolean) => slotState.host.setScopeWide(wide),
+                  }
+                : null,
               onOpenMatch: (...match: Parameters<typeof openMatch>) => { putOverlayRailAway(); return openMatch(...match); },
               currentPath: active?.opened.path ?? null,
               onClose: () => setRail({ open: true, view: 'files', returnView: null }),
@@ -3596,6 +3827,7 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
               heldFolders: settings.treeHeld,
               noteExtensions: settings.treeNoteExtensions,
               focusRequest: treeFocus,
+              onFocusChange: onTreeFocusChange,
             }}
             onCollapseTree={() => setTreeCollapse((current) => current + 1)}
           />
@@ -3640,11 +3872,12 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
               title={`Show the unsaved changes to ${filename}`}
               aria-label={`${filename}, unsaved. Show the changes`}
               onClick={openUnsavedDiff}>
-              <strong>{filename}</strong>
+              <strong className={state === 'File removed' ? 'is-gone' : undefined}>{filename}</strong>
               <span className="unsaved-dot" data-testid="unsaved-dot" aria-hidden="true" />
             </button>
           ) : (
-            <strong title={opened?.path} aria-label={opened ? `${filename}. ${opened.path}` : filename}>{filename}</strong>
+            <strong title={opened?.path} className={state === 'File removed' ? 'is-gone' : undefined}
+              aria-label={opened ? `${filename}. ${opened.path}${state === 'File removed' ? ', deleted on disk' : ''}` : filename}>{filename}</strong>
           )}
         </div>
 
@@ -3656,6 +3889,14 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
         <div className="title-actions">
           {/* What Noto can do, a press away rather than only in the Help menu,
               with a dot while it holds something not yet seen. */}
+          {/* A newer build, found by a check: the step, and its version. */}
+          {(updateStatus?.phase === 'available' || updateStatus?.phase === 'downloaded') && updateStatus.availableVersion && (
+            <button type="button" className="update-chip" data-testid="update-chip"
+              aria-expanded={updateCard} title={`Noto ${updateStatus.availableVersion} is out`}
+              onClick={() => setUpdateCard((open) => !open)}>
+              <StepGlyph />{updateStatus.availableVersion}
+            </button>
+          )}
           <button type="button" className={guideSeen < GUIDE_EDITION ? 'icon-button guide-toggle has-news' : 'icon-button guide-toggle'}
             data-testid="guide-toggle" aria-expanded={shortcuts}
             aria-label={guideSeen < GUIDE_EDITION ? 'What Noto can do, with new things' : 'What Noto can do'}
@@ -3694,6 +3935,12 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
           )}
         </div>
       </header>
+      {updateCard && updateStatus && aboutView === null && (
+        <SheetBoundary name="The update card" onFault={() => setUpdateCard(false)}>
+          <UpdateCard status={updateStatus} onClose={() => setUpdateCard(false)} onCheck={() => updateCall('check')}
+            onDownload={() => updateCall('openRelease')} onInstall={() => updateCall('install')} />
+        </SheetBoundary>
+      )}
 
       <Settings
         mac={platform === 'darwin'}
@@ -3742,6 +3989,20 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
           onOpenShortcutsSettings={() => openSettings('shortcuts')}
           unavailable={(action) => tryNeeds(action, { folder: folder.root !== null, note: active !== null })} />}
         {debugConsole && <DebugConsole sheet={sheetWidth} onClose={() => setDebugConsole(false)} />}
+        {aboutView && (
+          <SheetBoundary name="About Noto" onFault={() => setAboutView(null)}>
+            <About view={aboutView} way={settings.appIcon} night={theme === 'dark'} status={updateStatus}
+              onView={setAboutView} onClose={() => setAboutView(null)} onCheck={() => updateCall('check')}
+              onDownload={() => updateCall('openRelease')} onInstall={() => updateCall('install')}
+              onWhatsNew={() => { setAboutView(null); setWhatsNew(true); }} />
+          </SheetBoundary>
+        )}
+        {whatsNew && (
+          <SheetBoundary name="What's New" onFault={() => setWhatsNew(false)}>
+            <WhatsNew mac={platform === 'darwin'} onClose={() => setWhatsNew(false)}
+              onShowMe={(entryId) => { setWhatsNew(false); setGuideFocusCmd(`entry:${entryId}`); setShortcuts(true); }} />
+          </SheetBoundary>
+        )}
         {leaveAsk && <LeaveUnsavedDialog name={leaveAsk.name} onChoose={leaveAsk.answer} />}
         {reloadConfirm && (
           <ReloadConfirmDialog
@@ -3846,6 +4107,10 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
                   editor={editorsRef.current.get(doc.document.documentId)!}
                   fileText={doc.document.text}
                   startBlock={activeBlock}
+                  start={sourceEnterAnchorRef.current}
+                  registerAnchor={registerSourceAnchor}
+                  takeLeaveAnchor={takeSourceLeaveAnchor}
+                  onPlaced={markSourcePlaced}
                   registerFlush={(flush) => { sourceFlushRef.current = flush; }}
                   registerHistory={(step) => { sourceHistoryRef.current = step; }}
                   stale={sourceStaleRef}
@@ -3948,7 +4213,7 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
           {document || codeView
             ? null
             : state === 'Opening'
-              ? <div className="opening-state">Starting…</div>
+              ? <div className="opening-state"><SeedHead count={21} size={28} growing />Starting…</div>
               : folder.root !== null
                 ? <FolderEmptyState
                     name={folder.name ?? folder.root}
@@ -3963,6 +4228,7 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
                     newNoteKey={keyLabel(commandChord('new-file', 'Mod+N'))}
                   />
               : <section className="empty-state" data-testid="empty-state">
+                  <BrandMark way={settings.appIcon} night={theme === 'dark'} size={76} motion="once" className="empty-mark" label="Noto" />
                   <p className="empty-lead">Open a folder or a file.</p>
                   <div className="empty-actions">
                     <button type="button" className="primary" data-testid="empty-open-folder"
@@ -4031,6 +4297,7 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
               afterLabel: versionDiff.request.after.label,
               actions: versionDiff.request.actions,
               keys: versionDiff.request.keys,
+              position: versionDiff.request.position,
             }}
             onClose={() => {
               closeVersionDiff(true);
@@ -4078,6 +4345,10 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
 
       <QuickOpen
         open={quickOpen.open}
+        focusScope={folder.root && treeFocused && insideFolder(treeFocused, folder.root)
+          ? treeFocused.slice(folder.root.length).replace(/^[\\/]+/, '').replace(/\\/g, '/')
+          : ''}
+        wideToken={quickWide}
         disabledShortcuts={settings.disabledShortcuts}
         mode={quickOpen.mode}
         onMode={(mode) => setQuickOpen({ open: true, mode })}
@@ -4180,6 +4451,9 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
             </p>
           )}
           <div className="file-truth-actions">
+            {actions.includes('restore') && (
+              <button type="button" className="is-primary" data-testid="restore-removed" disabled={pending} onClick={() => void save(undefined, { force: true })}>Restore</button>
+            )}
             {actions.includes('retry-recovery') && <button type="button" disabled={pending} onClick={() => void recover()}>Retry recovery</button>}
             {actions.includes('retry-save') && <button type="button" disabled={pending} onClick={() => void save()}>Retry save</button>}
             {actions.includes('reload') && (
@@ -4193,6 +4467,12 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
               onClick={() => { setAlertDismissed(true); editorRef.current?.focus(); }}>
               Keep editing
             </button>
+            {actions.includes('discard') && (
+              <button type="button" className="is-discard" data-testid="discard-removed" disabled={pending}
+                onClick={() => { const id = activeIdRef.current; if (id) discardRemovedRef.current(id, 'discarded'); }}>
+                Discard
+              </button>
+            )}
           </div>
           {outcome?.status === 'copy-saved' && <p>The original is unchanged. Your current edits are still unsaved.</p>}
         </section>
@@ -4352,10 +4632,14 @@ function otherFieldFocused(): boolean {
 }
 
 /** The source view over one editor: reads its text once, settles block-wise or via source escape. */
-function SourceModeView({ editor, fileText, startBlock, registerFlush, registerHistory, stale }: {
+function SourceModeView({ editor, fileText, startBlock, start, registerAnchor, takeLeaveAnchor, onPlaced, registerFlush, registerHistory, stale }: {
   editor: NotoEditor;
   fileText: string;
   startBlock: number;
+  start: ModeAnchor | null;
+  registerAnchor: (read: (() => ModeAnchor | null) | null) => void;
+  takeLeaveAnchor: () => ModeAnchor | null;
+  onPlaced: () => void;
   registerFlush: (flush: (() => void) | null) => void;
   registerHistory: (step: ((direction: 'undo' | 'redo') => boolean) | null) => void;
   /** True once a reload has replaced the note this view was opened on. */
@@ -4378,8 +4662,18 @@ function SourceModeView({ editor, fileText, startBlock, registerFlush, registerH
     <SourceMode
       initialText={initial}
       startBlock={Math.max(0, startBlock)}
+      start={start}
+      registerAnchor={registerAnchor}
       apply={(markdown) => !stale.current && editor.applySourceBuffer(markdown)}
-      onLeave={(block) => editor.focusBlock(block)}
+      onLeave={(block) => {
+        // The caret back on the character it was on and the page at the
+        // height it was; a block index is all there is when the mode was left
+        // some other way (another note, the code viewer).
+        const anchor = takeLeaveAnchor();
+        const scroller = window.document.getElementById('document-canvas');
+        if (anchor && scroller && editor.restoreAnchor(anchor, scroller)) onPlaced();
+        else editor.focusBlock(block);
+      }}
       registerFlush={registerFlush}
       registerHistory={registerHistory}
     />

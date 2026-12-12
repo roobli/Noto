@@ -18,6 +18,7 @@ import { canHoldCommand, reservedChord, type ShortcutKeys } from '../../shared/s
 import type { BrowserWindow, MenuItemConstructorOptions } from 'electron';
 import type { RecentFileV1, WorkspaceMenuCommandV1 } from '../../shared/workspace/v1/contracts';
 import { EXPORT_TARGETS, exportShape, needsPandoc } from './export-document';
+import { BUILD, buildKind, releaseNotesUrl, REPOSITORY, WEBSITE } from '../../shared/build-info';
 
 /** The two Noto draws itself, and the formats Pandoc writes, in menu order. */
 const RENDERED_EXPORTS = EXPORT_TARGETS.filter((target) => !needsPandoc(target));
@@ -464,6 +465,9 @@ export function buildMenuTemplate(options: MenuTemplateOptions): MenuItemConstru
       // Every folder but the ones holding the note in front, which is what a
       // reader tidying the tree after a search is tidying towards.
       command('Collapse Other Folders', mac ? 'Control+-' : 'Alt+-', 'tree-collapse-all'),
+      // With the tree focused on a folder, Changes and Quick Open look inside
+      // it; this widens the one in front to the whole vault, and back.
+      command('Focused Folder or Whole Vault', mac ? 'Alt+Command+A' : 'Alt+Shift+A', 'scope-whole-vault'),
       { type: 'separator' },
       {
         // Typora's own: the stylesheets in a folder, one of them in use.
@@ -609,20 +613,25 @@ export function buildMenuTemplate(options: MenuTemplateOptions): MenuItemConstru
       // A reader who does not know a feature exists never opens the menu it
       // lives on, so the list of what there is has a place of its own.
       command('What Noto Can Do', 'CmdOrCtrl+Shift+/', 'shortcuts'),
+      command(BUILD.version === '0.0.0' ? "What's New" : `What's New in ${BUILD.version}`, undefined, 'whats-new'),
+      command('Keyboard Shortcuts', undefined, 'keyboard-shortcuts'),
+      { type: 'separator' },
+      { label: 'Noto Website', click: () => openExternal(WEBSITE) },
+      { label: 'Release Notes', click: () => openExternal(releaseNotesUrl(buildKind() === 'local' ? undefined : BUILD.version)) },
+      command('Report a Problem…', undefined, 'report-problem'),
+      command('Copy Version Info', undefined, 'copy-version-info'),
       { type: 'separator' },
       {
         label: 'Check for Updates…',
         click: () => actions.checkUpdates(),
       },
-      {
-        label: 'Noto on GitHub',
-        click: () => openExternal('https://github.com/roobli/Noto'),
-      },
+      command('Open-Source Licenses', undefined, 'open-source-licenses'),
+      { label: 'Noto on GitHub', click: () => openExternal(REPOSITORY) },
       // About lives in the application menu on macOS, so Help carries it only
       // on the platforms that have nowhere else to put it.
       ...(mac
         ? []
-        : [{ type: 'separator' } as MenuItemConstructorOptions, { role: 'about' } as MenuItemConstructorOptions]),
+        : [{ type: 'separator' } as MenuItemConstructorOptions, command('About Noto', undefined, 'about')]),
     ],
   };
 
@@ -631,7 +640,9 @@ export function buildMenuTemplate(options: MenuTemplateOptions): MenuItemConstru
       ? [{
           label: appName,
           submenu: [
-            { role: 'about' },
+            // Noto's own sheet rather than the stock panel, which cannot say
+            // which build this is, whether it is current, or its licence.
+            command(`About ${appName}`, undefined, 'about'),
             { type: 'separator' },
             { role: 'services' },
             { type: 'separator' },

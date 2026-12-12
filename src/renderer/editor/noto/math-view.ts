@@ -246,6 +246,14 @@ function editingDecorations(state: EditorState): DecorationSet {
   return DecorationSet.create(state.doc, decorations);
 }
 
+/**
+ * Typeset display maths into an element: GitHub's ```` ```math ```` fence,
+ * which is a `$$` block written as a fence.
+ */
+export function renderDisplayMath(target: HTMLElement, latex: string, doc: ProseNode | null): void {
+  render(target, latex, true, doc);
+}
+
 export function mathEditingPlugin(): Plugin<DecorationSet> {
   return new Plugin<DecorationSet>({
     key: mathEditingKey,

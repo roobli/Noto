@@ -29,6 +29,7 @@ import { notoGapCursor } from './gap-cursor';
 import { notoTableEditing } from './table-editing';
 import { tableContextItems, tableContextPress } from './table-context';
 import { Fragment, type Node as ProseNode } from 'prosemirror-model';
+import { renderedOffsetFor, type BlockPoint, type ModeAnchor } from '../../source-anchor';
 import { notoSchema } from '../../../shared/markdown/v3/pm/schema';
 import { blockFromSpan, blocksFromSpans, docFromSpans } from '../../../shared/markdown/v3/pm/from-mdast';
 import {
@@ -73,6 +74,7 @@ import { notoInputRules, type InputRuleOptions } from './input-rules';
 import { EDITOR_COMMANDS, insertTable, notoKeymap } from './keymap';
 import { sortTasks, toggleTaskStatus, type TaskStampOptions } from './todo-manager';
 import { activeNodePlugin } from './active-node-plugin';
+import { containerAt, htmlContainersKey, htmlContainersPlugin, isOpen, setOpenByDefault, toggleContainer } from './html-containers';
 import { markBoundaryPlugin } from './mark-boundary';
 import { pointerHoldPlugin } from './pointer-hold';
 import { viewportLayoutPlugin } from './viewport-layout';
@@ -117,6 +119,11 @@ import { caretPlugin } from './caret-plugin';
 import { rootSpellCheck, SPELL_CHECK_RESCAN, spellCheckScopeKey, spellCheckScopePlugin } from './spell-check-scope';
 import { movedKeysPlugin } from './moved-keys';
 import { NO_REMAP, type KeyRemap } from '../../../shared/shortcuts/bindings';
+
+/** A collapsible section's right-click lines: write `open`, take it away, or open or close it for now. */
+const SECTION_OPEN = 'noto.section-open-default';
+const SECTION_CLOSED = 'noto.section-closed-default';
+const SECTION_TOGGLE = 'noto.section-toggle';
 
 /** How long after the last keystroke the document is counted. */
 /** Save captures kept unresolved at once; a commit for an older one stays dirty. */
@@ -517,6 +524,9 @@ export class NotoEditor implements NotoEditorPort {
       tableContextPress(),
       notoTableEditing(),
       activeNodePlugin(),
+      // Before the viewport plugins: a closed section's blocks are hidden by
+      // its decorations, and Down past a closed section is its key.
+      htmlContainersPlugin(),
       viewportLayoutPlugin(),
       viewportStubPlugin(),
       spellCheckScopePlugin(() => this.spellCheck),
@@ -1075,6 +1085,60 @@ export class NotoEditor implements NotoEditorPort {
   }
 
   /**
+   * Where the caret is and what the eye is on, for Source Code Mode to open
+   * at: the caret's place in its block, and the point at a known height below
+   * the top of `scroller` (the caret when it is on screen, else what is at the
+   * top of the page, so a note scrolled away from its caret does not jump).
+   */
+  caretAnchor(scroller: HTMLElement): ModeAnchor | null {
+    this.stopHolding();
+    const view = this.view;
+    if (!view || !view.dom.isConnected || view.state.doc.childCount === 0) return null;
+    const head = view.state.selection.head;
+    const caret = renderedPointAt(view.state.doc, head);
+    if (!caret) return null;
+    const box = scroller.getBoundingClientRect();
+    const caretTop = view.coordsAtPos(head).top - box.top;
+    if (caretTop >= 0 && caretTop < scroller.clientHeight) return { caret, view: caret, y: caretTop };
+    const text = view.dom.getBoundingClientRect();
+    const found = view.posAtCoords({ left: text.left + Math.min(48, text.width / 2), top: Math.max(box.top, text.top) + 8 });
+    const seen = found ? renderedPointAt(view.state.doc, found.pos) : null;
+    if (!found || !seen) return { caret, view: caret, y: Math.min(Math.max(caretTop, 0), scroller.clientHeight / 3) };
+    return { caret, view: seen, y: view.coordsAtPos(found.pos).top - box.top };
+  }
+
+  /**
+   * Put the caret where Source Code Mode left it and the page where it was:
+   * `anchor`'s points are in the source's terms, and its view point is
+   * brought back to the same height below the top of `scroller`.
+   */
+  restoreAnchor(anchor: ModeAnchor, scroller: HTMLElement): boolean {
+    const view = this.view;
+    if (!view || view.state.doc.childCount === 0) return false;
+    const doc = view.state.doc;
+    const caret = positionOfSourcePoint(doc, anchor.caret);
+    const seen = positionOfSourcePoint(doc, anchor.view);
+    view.dispatch(view.state.tr.setSelection(Selection.near(doc.resolve(caret))));
+    view.focus();
+    if (!view.dom.isConnected) return false;
+    const pin = (): boolean => {
+      if (this.view !== view) return false;
+      let top: number;
+      try { top = view.coordsAtPos(Math.min(seen, view.state.doc.content.size)).top; } catch { return false; }
+      const drift = top - scroller.getBoundingClientRect().top - anchor.y;
+      if (Math.abs(drift) >= 0.5) scroller.scrollTop += drift;
+      return true;
+    };
+    pin();
+    this.stopHolding();
+    this.stopHolding = holdPlace(view.dom, scroller, pin);
+    return true;
+  }
+
+  /** Ends a hold `restoreAnchor` left running; switching again must not be pulled back. */
+  private stopHolding: () => void = () => {};
+
+  /**
    * The written block at the reading line of `scroller`, a quarter of the
    * page down: the one the reader is looking at, for the outline to light
    * while the note is scrolled. A heading the outline jumps to lands at a
@@ -1213,8 +1277,18 @@ export class NotoEditor implements NotoEditorPort {
     // what the click is about comes first.
     this.contextPicture = pictureAt(view.state, pos, hit);
     const pictures = pictureContextItems(view.state, pos, hit);
+    // A collapsible section's summary: whether the file opens it.
+    const section = containerAt(view.state, pos);
+    this.contextSection = section?.opener ?? null;
+    const sections: EditorContextItem[] = section ? [{
+      title: section.openByDefault ? 'Start Closed (remove open)' : 'Open by Default (write open)',
+      command: section.openByDefault ? SECTION_CLOSED : SECTION_OPEN,
+    }, {
+      title: isOpen(htmlContainersKey.getState(view.state)!, section) ? 'Close Section' : 'Open Section',
+      command: SECTION_TOGGLE,
+    }] : [];
     // Main shows eight at most; a picture's own lines go first, then the history, before a table's.
-    const items = [...pictures, ...tableContextItems(view.state, pos), ...editorExtensions.contextItems(view, { pos, element: hit })];
+    const items = [...pictures, ...sections, ...tableContextItems(view.state, pos), ...editorExtensions.contextItems(view, { pos, element: hit })];
     return pictures.length > 0 ? [...pictures, ...history].slice(0, 8) : [...items, ...history].slice(0, 8);
   }
 
@@ -1222,6 +1296,8 @@ export class NotoEditor implements NotoEditorPort {
   private contextPassage: string | null = null;
   /** The picture a right click was on, for its zoom when one is chosen. */
   private contextPicture: number | null = null;
+  /** The collapsible section a right click was on, by its opener. */
+  private contextSection: number | null = null;
 
   /** The text the last commit has for the top-level block holding `pos`; null where git has none. */
   private passageAt(pos: number): string | null {
@@ -1257,6 +1333,18 @@ export class NotoEditor implements NotoEditorPort {
     // Bold from the menu while a sidenote is being written would bold the
     // note's words behind the field, not anything in it.
     if (this.fieldFocused(view)) return false;
+    if (name === SECTION_OPEN || name === SECTION_CLOSED || name === SECTION_TOGGLE) {
+      const opener = this.contextSection;
+      this.contextSection = null;
+      if (opener === null) return false;
+      if (name === SECTION_TOGGLE) {
+        if (!htmlContainersKey.getState(view.state)?.containers.some((one) => one.opener === opener)) return false;
+        toggleContainer(view, opener);
+        return true;
+      }
+      if (this.readOnly) return false;
+      return setOpenByDefault(view, opener, name === SECTION_OPEN);
+    }
     if (name.startsWith('noto.image-zoom-')) {
       if (this.readOnly) return false;
       const at = this.contextPicture;
@@ -2330,6 +2418,97 @@ function editedBefore(transaction: Transaction, pos: number): boolean {
 }
 
 /** Top-level nodes before `index` that are written to the file, skipping empty paragraphs. */
+/** Events that mean the reader has taken the page back. */
+const READER_MOVES = ['wheel', 'pointerdown', 'keydown', 'touchstart'] as const;
+
+/**
+ * Keep a point still while the page settles. Blocks off screen are laid out
+ * lazily (`content-visibility: auto`), so a page just shown grows or shrinks
+ * above the point a frame later, carrying it off the place it was put. Each
+ * resize re-pins it, after layout and before paint, so the drift is never
+ * drawn; the reader scrolling, pressing or typing ends the hold at once.
+ */
+function holdPlace(content: HTMLElement, scroller: HTMLElement, pin: () => boolean, ms = 900): () => void {
+  if (typeof ResizeObserver === 'undefined') return () => {};
+  let timer = 0;
+  let stopped = false;
+  /** Where the hold last left the page: a scroll to anywhere else is someone else's. */
+  let expected = scroller.scrollTop;
+  const observer = new ResizeObserver(() => {
+    // A page no longer drawn (Source Code Mode came back in front) has no
+    // place to keep, and measuring it would read zeros.
+    if (content.getClientRects().length === 0 || !pin()) { stop(); return; }
+    expected = scroller.scrollTop;
+  });
+  const onScroll = () => { if (Math.abs(scroller.scrollTop - expected) > 1) stop(); };
+  function stop(): void {
+    if (stopped) return;
+    stopped = true;
+    observer.disconnect();
+    window.clearTimeout(timer);
+    for (const type of READER_MOVES) scroller.removeEventListener(type, stop, true);
+    scroller.removeEventListener('scroll', onScroll);
+  }
+  for (const type of READER_MOVES) scroller.addEventListener(type, stop, { capture: true, passive: true });
+  scroller.addEventListener('scroll', onScroll, { passive: true });
+  observer.observe(content);
+  timer = window.setTimeout(stop, ms);
+  return stop;
+}
+
+/** A top-level block's drawn characters, run together, and the document position of each. */
+function renderedChars(node: ProseNode, start: number): { readonly text: string; readonly positions: readonly number[] } {
+  let text = '';
+  const positions: number[] = [];
+  node.descendants((child, offset) => {
+    if (child.isText && child.text) {
+      text += child.text;
+      for (let index = 0; index < child.text.length; index += 1) positions.push(start + 1 + offset + index);
+    }
+    return true;
+  });
+  return { text, positions };
+}
+
+/** The top-level block holding `pos`, and the position just before it. */
+function topLevelAt(doc: ProseNode, pos: number): { readonly index: number; readonly start: number } {
+  const index = Math.min(doc.resolve(Math.max(0, Math.min(pos, doc.content.size))).index(0), doc.childCount - 1);
+  let start = 0;
+  for (let at = 0; at < index; at += 1) start += doc.child(at).nodeSize;
+  return { index, start };
+}
+
+/** Document position `pos` as a point in its written block's drawn characters. */
+export function renderedPointAt(doc: ProseNode, pos: number): BlockPoint | null {
+  if (doc.childCount === 0) return null;
+  let { index, start } = topLevelAt(doc, pos);
+  // A block that is not written (the empty line kept at the end) has no
+  // place in the source; the written one before it stands in.
+  while (index > 0 && isUnwritableBlock(doc.child(index))) {
+    index -= 1;
+    start -= doc.child(index).nodeSize;
+    pos = start + doc.child(index).nodeSize - 1;
+  }
+  const { text, positions } = renderedChars(doc.child(index), start);
+  let at = 0;
+  while (at < positions.length && positions[at]! < pos) at += 1;
+  const leans = at > 0 && positions[at - 1]! + 1 === pos ? 'back' : 'forward';
+  return { block: writtenBlocksBefore(doc, index), text, at, leans };
+}
+
+/** The document position of a point given in a block's markdown. */
+export function positionOfSourcePoint(doc: ProseNode, point: BlockPoint): number {
+  const index = topLevelOfWritten(doc, point.block);
+  let start = 0;
+  for (let at = 0; at < index; at += 1) start += doc.child(at).nodeSize;
+  const node = doc.child(index);
+  const { text, positions } = renderedChars(node, start);
+  if (positions.length === 0) return Selection.near(doc.resolve(Math.min(start + 1, doc.content.size))).from;
+  const { at, leans } = renderedOffsetFor(text, point.text, point.at);
+  if (at > 0 && (leans === 'back' || at === positions.length)) return positions[at - 1]! + 1;
+  return positions[Math.min(at, positions.length - 1)]!;
+}
+
 export function writtenBlocksBefore(doc: ProseNode, index: number): number {
   let written = 0;
   const end = Math.min(index, doc.childCount);

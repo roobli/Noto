@@ -9,6 +9,7 @@
  */
 
 import type { RecentFileV1, WorkspaceIndexEntryV1 } from '../shared/workspace/v1/contracts';
+import { SeedHead } from './brand/Brand';
 
 /** The names a folder's own index note goes by, the first found wins. */
 const INDEX_NAMES = ['00_索引.md', 'readme.md', 'index.md', '_index.md'];
@@ -62,10 +63,17 @@ export function FolderEmptyState({
 }) {
   const index = folderIndexNote(entries);
   const lately = recentInside(recent, root);
+  // Notes, not every file the folder can open.
+  const notes = entries.reduce((count, entry) => count + (/\.(md|markdown|mdown|mkd)$/i.test(entry.name) ? 1 : 0), 0);
   return (
     <section className="empty-state" data-testid="empty-state" aria-labelledby="empty-folder-name">
+      {notes > 0 && (
+        // The folder as a seed head, one seed per note up to a full head, the
+        // ones opened lately at the edge where a head grows.
+        <SeedHead count={notes} lit={Math.min(lately.length, notes)} size={64} className="empty-seeds" />
+      )}
       <h1 id="empty-folder-name" className="empty-folder-name">{name}</h1>
-      <p className="empty-lead">No note is open.</p>
+      <p className="empty-lead">{notes > 0 ? `${notes.toLocaleString('en')} note${notes === 1 ? '' : 's'}. ` : ''}No note is open.</p>
       <div className="empty-actions">
         <button type="button" className="primary" data-testid="empty-new-note" onClick={onNewNote}>
           New Note {newNoteKey && <kbd>{newNoteKey}</kbd>}

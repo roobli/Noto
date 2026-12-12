@@ -59,7 +59,8 @@ describe('the menu follows each platform', () => {
     const mac = template('darwin');
     expect(labels(mac)[0]).toBe('Noto');
     const appMenu = menu(mac, 'Noto');
-    expect(labels(appMenu)).toContain('about');
+    expect(labels(appMenu)).toContain('About Noto');
+    expect(appMenu.find((item) => item.label === 'About Noto')?.id).toBe('about');
     expect(labels(appMenu)).toContain('quit');
     expect(labels(appMenu)).toContain('services');
   });
@@ -86,8 +87,18 @@ describe('the menu follows each platform', () => {
   });
 
   it('puts About under Help only where there is no application menu', () => {
-    expect(labels(menu(template('win32'), 'help'))).toContain('about');
-    expect(labels(menu(template('darwin'), 'help'))).not.toContain('about');
+    expect(labels(menu(template('win32'), 'help'))).toContain('About Noto');
+    expect(labels(menu(template('darwin'), 'help'))).not.toContain('About Noto');
+  });
+
+  it('gives Help what a reader looks for there: news, keys, the site, a report, the version and the licences', () => {
+    for (const platform of ['darwin', 'win32', 'linux'] as const) {
+      const help = menu(template(platform), 'help');
+      expect(labels(help)).toEqual(expect.arrayContaining([
+        'What Noto Can Do', "What's New", 'Keyboard Shortcuts', 'Noto Website', 'Release Notes',
+        'Report a Problem…', 'Copy Version Info', 'Check for Updates…', 'Open-Source Licenses',
+      ]));
+    }
   });
 
   it('binds Redo the way each platform expects', () => {

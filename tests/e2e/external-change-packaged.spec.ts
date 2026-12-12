@@ -7,10 +7,11 @@ const resultRoot = path.join(process.cwd(), 'test-results', 'external-change');
 
 const NOTE = '# Shared\n\nThe body as it was.\n';
 
-async function launch(name: string): Promise<{ app: ElectronApplication; page: Page; file: string }> {
+async function launch(name: string, settings: Record<string, unknown> | null = null): Promise<{ app: ElectronApplication; page: Page; file: string }> {
   const workspace = path.join(resultRoot, name);
   await rm(workspace, { recursive: true, force: true });
   await mkdir(path.join(workspace, 'user-data'), { recursive: true });
+  if (settings) await writeFile(path.join(workspace, 'user-data', 'settings.json'), JSON.stringify({ version: 1, ...settings }), 'utf8');
   const file = path.join(workspace, 'note.md');
   await writeFile(file, NOTE, 'utf8');
   const app = await electron.launch({
@@ -192,6 +193,77 @@ test.describe('following the file when it changes underneath', () => {
       await expect(page.getByTestId('file-truth-alert')).toContainText('File removed', { timeout: 20_000 });
       // What is on screen is now the only copy of this note anywhere.
       await expect(page.locator('.ProseMirror')).toContainText('The body as it was.');
+    } finally {
+      await app.close();
+    }
+  });
+
+  test('Restore writes a deleted note back where it was', async () => {
+    const { app, page, file } = await launch('removed-restore');
+    try {
+      await expect(page.locator('.ProseMirror')).toContainText('The body as it was.');
+      await rm(file);
+      await expect(page.getByTestId('file-truth-alert')).toContainText('File removed', { timeout: 20_000 });
+      // The name says it too, struck through, until the file is back.
+      await expect(page.locator('strong.is-gone')).toHaveText('note.md');
+      await page.getByTestId('restore-removed').click();
+      await expect.poll(() => readFile(file, 'utf8').catch(() => null), { timeout: 20_000 }).toBe(NOTE);
+      await expect(page.getByTestId('file-truth-alert')).toHaveCount(0);
+      await expect(page.locator('strong.is-gone')).toHaveCount(0);
+    } finally {
+      await app.close();
+    }
+  });
+
+  test('Discard lets a deleted note go, and Undo writes it back with its unsaved words', async () => {
+    const { app, page, file } = await launch('removed-discard');
+    try {
+      await placeCaret(page, page.locator('.ProseMirror > p').first());
+      await page.keyboard.press(process.platform === 'darwin' ? 'Meta+ArrowRight' : 'End');
+      await page.keyboard.type(' Unsaved.');
+      await rm(file);
+      await expect(page.getByTestId('file-truth-alert')).toContainText('File removed', { timeout: 20_000 });
+      await page.getByTestId('discard-removed').click();
+      // Gone at once, with no question asked and nothing written.
+      await expect(page.getByTestId('noto-editor')).toHaveCount(0);
+      await expect.poll(() => readFile(file, 'utf8').catch(() => null)).toBe(null);
+      const undo = page.locator('[data-testid="status-notice-action"]:visible');
+      await expect(undo).toHaveText('Undo');
+      await undo.click();
+      // Back where it was, as it was, unsaved words included.
+      await expect.poll(() => readFile(file, 'utf8').catch(() => null), { timeout: 20_000 })
+        .toBe(NOTE.replace('The body as it was.', 'The body as it was. Unsaved.'));
+      await expect(page.locator('.ProseMirror')).toContainText('The body as it was. Unsaved.');
+    } finally {
+      await app.close();
+    }
+  });
+
+  test('with Close Deleted Notes on, a clean note deleted on disk closes, and Undo brings it back', async () => {
+    const { app, page, file } = await launch('removed-auto-close', { closeRemovedNotes: true });
+    try {
+      await rm(file);
+      // Nothing unsaved, so nothing to keep the tab open for.
+      await expect(page.getByTestId('noto-editor')).toHaveCount(0, { timeout: 20_000 });
+      await expect(page.locator('[data-testid="status-notice"]:visible')).toContainText('deleted on disk');
+      await expect.poll(() => readFile(file, 'utf8').catch(() => null)).toBe(null);
+      await page.locator('[data-testid="status-notice-action"]:visible').click();
+      await expect.poll(() => readFile(file, 'utf8').catch(() => null), { timeout: 20_000 }).toBe(NOTE);
+      await expect(page.locator('.ProseMirror')).toContainText('The body as it was.');
+    } finally {
+      await app.close();
+    }
+  });
+
+  test('with Close Deleted Notes on, a note with unsaved words stays open and says so', async () => {
+    const { app, page, file } = await launch('removed-auto-close-dirty', { closeRemovedNotes: true });
+    try {
+      await placeCaret(page, page.locator('.ProseMirror > p').first());
+      await page.keyboard.press(process.platform === 'darwin' ? 'Meta+ArrowRight' : 'End');
+      await page.keyboard.type(' Unsaved.');
+      await rm(file);
+      await expect(page.getByTestId('file-truth-alert')).toContainText('File removed', { timeout: 20_000 });
+      await expect(page.getByTestId('noto-editor')).toHaveCount(1);
     } finally {
       await app.close();
     }
