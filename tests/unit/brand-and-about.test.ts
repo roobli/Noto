@@ -157,3 +157,26 @@ describe('a folder below the open one', () => {
     expect(insideFolder('/vault/', '/vault')).toBe(false);
   });
 });
+
+describe('the logo board', () => {
+  it('is one file that needs nothing beside it, and the svg files a note links are plain images', async () => {
+    const { execFileSync } = await import('node:child_process');
+    const { mkdtempSync, readFileSync, rmSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const path = await import('node:path');
+    const dir = mkdtempSync(path.join(tmpdir(), 'noto-board-'));
+    try {
+      execFileSync(process.execPath, ['scripts/make-logo-board.mts', path.join(dir, 'logo.html'), dir], { stdio: 'pipe' });
+      const html = readFileSync(path.join(dir, 'logo.html'), 'utf8');
+      expect(html).not.toMatch(/<script|<link|\bsrc=|@import|url\((?!#)/);
+      expect(html).toContain('<symbol id="ribbon-live"');
+      for (const name of ['noto-icon.svg', 'noto-icon-dark.svg', 'noto-mark.svg', 'noto-family.svg']) {
+        const svg = readFileSync(path.join(dir, name), 'utf8');
+        expect(svg).toMatch(/^<svg xmlns="http:\/\/www.w3.org\/2000\/svg"/);
+        expect(svg).not.toMatch(/<script|var\(--|href=/);
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
