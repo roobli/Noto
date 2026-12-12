@@ -57,6 +57,9 @@ body {
   /* The thin line under Quick Open's head while a search inside notes runs:
      one even pass a second, so it reads as working, not as a warning. */
   --motion-sweep: 1000ms;
+  /* One step of a drawing in the guide (a row lifting, a line flying into a
+     cell): slow enough to follow with the eye, which is the drawing's job. */
+  --motion-sketch: 400ms;
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   /* For a line that fills while something waits (a folder about to open
      under a drag): even, so the time it shows is the time it takes. */
@@ -3896,6 +3899,125 @@ section.plugin-group > .plugin-market-row.is-set-aside {
 .shortcut-row.is-locked .shortcut-keys { margin-right: 46px; }
 .shortcut-clash { color: var(--danger); }
 
+/* A menu command's key is a button: pressed, it records a new one. */
+.shortcut-chip {
+  flex: 0 0 auto;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  padding: 0;
+  cursor: pointer;
+
+  &:hover .shortcut-keys { border-color: var(--line-strong); }
+  &:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  &.is-moved .shortcut-keys { border-color: var(--accent); color: var(--ink-strong); }
+  &.is-unset .shortcut-keys { border-style: dashed; color: var(--muted); }
+}
+.shortcut-switch { position: relative; display: inline-flex; }
+.shortcut-said { min-height: 18px; margin: 0 0 2px; color: var(--accent); font-size: 12px; }
+.shortcut-guide-link, .key-binder-link {
+  border: 0;
+  background: none;
+  padding: 0;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+
+  &:hover { text-decoration: underline; }
+  &:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 3px; }
+}
+.shortcut-keyless-toggle {
+  display: block;
+  width: 100%;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+
+  &::before { content: '\25B8\00A0'; color: var(--muted); }
+  &[aria-expanded='true']::before { content: '\25BE\00A0'; }
+}
+
+/* One command's key, changed where it is shown: Settings and the guide alike. */
+.key-binder {
+  position: fixed;
+  z-index: 80;
+  width: 300px;
+  border-radius: 10px;
+  background: var(--overlay);
+  padding: 14px;
+  color: var(--ink);
+  font-size: 13px;
+  box-shadow: 0 14px 40px rgb(32 30 28 / 0.22), 0 0 0 1px var(--hairline);
+  animation: noto-arrive var(--motion-default) var(--ease-out);
+}
+.key-binder-title { margin: 0; color: var(--ink-strong); font-weight: 600; }
+.key-binder-where { margin: 2px 0 10px; color: var(--muted); font-size: 11.5px; }
+.key-binder-record {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 34px;
+  border: 1px solid var(--line-strong);
+  border-radius: 7px;
+  background: var(--paper);
+  color: var(--ink-strong);
+  font-family: tokens.$mono;
+  font-size: 13.5px;
+  text-align: center;
+  cursor: pointer;
+
+  &:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  &.is-recording {
+    border: 1.5px solid var(--accent);
+    color: var(--accent);
+    font-family: tokens.$ui;
+    animation: key-binder-listen var(--motion-caret-breath) var(--ease-in-out) infinite;
+  }
+}
+@keyframes key-binder-listen { 50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 16%, transparent); } }
+.key-binder-message {
+  min-height: 18px;
+  margin: 10px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+
+  &.is-warn { color: var(--ink-strong); }
+  b { color: var(--accent); font-weight: 600; }
+}
+.key-binder-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.key-binder-actions:empty { display: none; }
+.key-binder-action {
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--paper);
+  padding: 3px 10px;
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+
+  &:hover { border-color: var(--ink); }
+  &:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  &.is-primary { border-color: var(--accent); color: var(--accent); }
+}
+.key-binder-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 12px;
+  border-top: 1px solid var(--hairline);
+  padding-top: 10px;
+  font-size: 12px;
+}
+.key-binder-switch { display: inline-flex; align-items: center; gap: 8px; }
+@media (prefers-reduced-motion: reduce) {
+  .key-binder, .key-binder-record.is-recording { animation: none; }
+}
+
 /* A heading inside a pane, so a pane of eight switches reads as two groups of
    four rather than as a list somebody stopped writing. */
 .pref-group {
@@ -4250,33 +4372,59 @@ section.plugin-group > .plugin-market-row.is-set-aside {
 
 .shortcuts-index {
   display: none;
-  flex: 0 0 216px;
+  flex: 0 0 166px;
   flex-direction: column;
   gap: 1px;
   overflow: auto;
   border-right: 1px solid var(--hairline);
-  padding: 12px 10px;
+  padding: 12px 8px;
 
   button {
     appearance: none;
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
     border: 0;
     border-radius: 6px;
     background: transparent;
-    padding: 6px 10px;
+    padding: 6px 9px;
     color: var(--muted);
-    font: 400 13px/1.4 tokens.$ui;
+    font: 400 12.5px/1.35 tokens.$ui;
     text-align: left;
     cursor: pointer;
 
+    small { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
     &:hover { color: var(--ink); }
-    &.is-current { background: var(--surface-active); color: var(--ink); }
+    &.is-current { background: var(--surface-active); color: var(--ink-strong); font-weight: 500; }
     &:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
   }
 }
 
-@container (min-width: 960px) {
+/* Dedicated stage column beside the list: mounted only when wide (Shortcuts.tsx). */
+.guide-side-stage {
+  flex: 0 0 330px;
+  overflow: auto;
+  border-left: 1px solid var(--hairline);
+  background: color-mix(in srgb, var(--panel) 45%, var(--overlay));
+  padding: 16px 18px 20px;
+}
+
+.guide-inline-stage {
+  grid-column: 1 / -1;
+  margin-top: 10px;
+  border-top: 1px dashed var(--hairline);
+  padding-top: 12px;
+
+  .guide-sketch-svg { max-width: 390px; }
+}
+
+@container (min-width: 940px) {
   .shortcuts-index { display: flex; }
-  .shortcuts-row { grid-template-columns: 200px minmax(0, 72ch); }
+}
+
+@container (min-width: 1120px) {
+  .guide-side-stage { flex-basis: 390px; }
 }
 
 .shortcuts-header {
@@ -4299,7 +4447,7 @@ section.plugin-group > .plugin-market-row.is-set-aside {
   background: var(--paper);
   color: var(--ink);
   font: inherit;
-  font-size: 14.5px;
+  font-size: 14px;
 
   &:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
   &::-webkit-search-cancel-button { appearance: none; }
@@ -4307,39 +4455,63 @@ section.plugin-group > .plugin-market-row.is-set-aside {
 
 .shortcuts-body {
   overflow: auto;
-  padding: 6px 24px 24px;
+  padding: 6px 18px 24px;
 }
 
-.shortcuts-group {
-  h3 {
-    margin: 16px 0 6px;
-    color: var(--muted);
-    font-size: 11px;
-    font-weight: 500;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-  }
-
-  dl { margin: 0; }
+.shortcuts-group > h3 {
+  margin: 16px 0 6px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
 }
+.shortcuts-group dl { margin: 0; }
 
 .shortcuts-row {
   display: grid;
-  grid-template-columns: 176px minmax(0, 1fr);
-  gap: 14px;
+  grid-template-columns: 118px minmax(0, 1fr);
+  gap: 10px;
   align-items: baseline;
-  padding: 8px 0;
   border-top: 1px solid color-mix(in srgb, var(--hairline) 60%, transparent);
+  border-radius: 7px;
+  padding: 8px 8px;
+  margin: 0 -8px;
+  cursor: pointer;
+  transition: background-color var(--motion-fast) var(--ease-out);
 
   &:first-child { border-top: 0; }
+  &:hover { background: color-mix(in srgb, var(--surface-active) 55%, transparent); }
+  &.is-selected {
+    background: var(--surface-active);
+    border-top-color: transparent;
+  }
 
-  dt { display: flex; flex-wrap: wrap; gap: 4px; }
-  dd { margin: 0; color: var(--ink); font-size: 14px; line-height: 1.55; }
+  dt { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; min-width: 0; }
+  dd { margin: 0; color: var(--ink); font-size: 13.5px; line-height: 1.5; min-width: 0; }
 
   /* What it needs, quieter than what it does, and the way to it at the row's end, so the list stays short. */
-  dd:has(> .shortcuts-try, > .shortcuts-later) { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 14px; }
+  dd:has(> .shortcuts-try, > .shortcuts-later) { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; }
   .shortcuts-what { display: block; }
-  .shortcuts-needs { display: block; grid-column: 1; color: var(--muted); font-size: 12.5px; }
+  .shortcuts-pick {
+    appearance: none;
+    display: inline-flex;
+    align-items: baseline;
+    gap: 4px;
+    margin-right: 6px;
+    border: 0;
+    background: none;
+    padding: 0;
+    color: var(--ink-strong);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+
+    &:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 3px; }
+  }
+  .shortcuts-entry-title { font-weight: 600; color: var(--ink-strong); }
+  .shortcuts-entry-desc { color: var(--ink); }
+  .shortcuts-needs { display: block; grid-column: 1; color: var(--muted); font-size: 12px; margin-top: 2px; }
   /* Where a Try It cannot go yet, why, in its place and as quiet as a note. */
   .shortcuts-later {
     grid-column: 2;
@@ -4366,7 +4538,7 @@ section.plugin-group > .plugin-market-row.is-set-aside {
     &:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
   }
   .shortcuts-new {
-    margin-right: 6px;
+    margin-right: 4px;
     padding: 0 6px;
     border-radius: 999px;
     background: color-mix(in srgb, var(--accent) 14%, transparent);
@@ -4387,6 +4559,149 @@ section.plugin-group > .plugin-market-row.is-set-aside {
     max-width: 100%;
     overflow-wrap: anywhere;
   }
+}
+
+/* On narrow sheets, stack keys above description inside each row so long chords never collide with text. */
+@container (max-width: 560px) {
+  .shortcuts-row { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+}
+
+.guide-key-chip {
+  appearance: none;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  padding: 0;
+  max-width: 100%;
+  cursor: pointer;
+
+  kbd {
+    border-bottom-width: 2px;
+    background: var(--paper);
+    color: var(--ink-strong);
+  }
+  &:hover kbd { border-color: var(--line-strong); }
+  &:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  &.is-moved kbd { border-color: var(--accent); color: var(--accent); }
+  &.is-unset kbd { border-style: dashed; color: var(--muted); font-family: tokens.$ui; }
+  &.is-off kbd { text-decoration: line-through; color: var(--muted); border-style: dashed; }
+}
+.guide-key-more { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.guide-foot-said { color: var(--accent); font-weight: 500; }
+
+/* The shared hand-drawn guide stage --------------------------------------- */
+.guide-stage { display: flex; flex-direction: column; gap: 12px; }
+.guide-stage-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.guide-stage-title { margin: 0; font-family: tokens.$prose; font-size: 18px; font-weight: 600; color: var(--ink-strong); }
+.guide-stage-replay, .guide-stage-btn, .guide-stage-try-btn {
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--paper);
+  padding: 3px 10px;
+  color: var(--ink);
+  font: 500 12px/1.4 tokens.$ui;
+  cursor: pointer;
+  white-space: nowrap;
+
+  &:hover { border-color: var(--ink); color: var(--ink-strong); }
+  &:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  &.is-active { border-color: var(--accent); color: var(--accent); }
+}
+
+.guide-table-scene, .guide-feature-scene { display: flex; flex-direction: column; gap: 10px; }
+.guide-table-scene.is-practising .guide-sketch-svg {
+  border-radius: 8px;
+  outline: 1.5px dashed var(--accent);
+  outline-offset: 4px;
+}
+.guide-sketch-svg { display: block; width: 100%; height: auto; overflow: visible; }
+.guide-stage-meta { display: flex; flex-direction: column; gap: 8px; }
+.guide-stage-caption {
+  margin: 0;
+  min-height: 2.6em;
+  font-family: tokens.$prose;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--ink-strong);
+}
+.guide-stage-controls { display: flex; align-items: center; gap: 8px; }
+.guide-stage-needs { margin: 0; color: var(--muted); font-size: 12px; }
+.guide-key-card { display: flex; flex-direction: column; gap: 10px; padding: 10px 0 4px; }
+
+.guide-stage-bindings { border-top: 1px solid var(--hairline); padding-top: 10px; }
+.guide-stage-bindings-label {
+  margin: 0 0 6px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.guide-stage-binding-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.guide-stage-binding-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 12.5px; }
+.guide-stage-binding-name { color: var(--ink); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.guide-stage-try-bar { border-top: 1px solid var(--hairline); padding-top: 10px; }
+.guide-stage-later { color: var(--muted); font-size: 12px; }
+
+/* Pen ink strokes and oblique 3D keycaps inside the guide stage. */
+.guide-pen { fill: none; stroke: var(--ink); stroke-width: 1.15; stroke-linecap: round; stroke-linejoin: round; }
+.guide-pen.is-second { stroke-width: 0.7; opacity: 0.48; }
+.guide-pen.is-head { stroke: var(--ink-strong); stroke-width: 1.35; }
+.guide-pen.is-quiet { stroke: var(--muted); }
+.guide-pen.is-accent { stroke: var(--accent); }
+.guide-pen.is-dashed { stroke-dasharray: 4 4; }
+.guide-hatch-line { stroke: var(--accent); stroke-width: 1.1; opacity: 0.55; }
+.guide-hatch-line.is-quiet { stroke: var(--muted); stroke-width: 0.8; opacity: 0.5; }
+.guide-row-face { fill: var(--overlay); }
+.guide-cell-text { font-family: tokens.$prose; font-size: 13px; fill: var(--ink); }
+.guide-table-row.is-head .guide-cell-text { fill: var(--ink-strong); font-weight: 700; }
+.guide-sketch-label { font-family: tokens.$ui; font-size: 11.5px; fill: var(--muted); }
+.guide-sketch-label.is-accent { fill: var(--accent); }
+.guide-mono-text { font-family: tokens.$mono; font-size: 10.5px; fill: var(--ink); }
+
+.guide-cell-hatch { opacity: 0; transition: opacity var(--motion-medium) var(--ease-out); }
+.guide-table-cell.is-selected .guide-cell-hatch { opacity: 1; }
+.guide-caret { stroke: var(--accent); stroke-width: 1.6; stroke-linecap: round; animation: guide-caret-blink var(--motion-caret-breath) var(--ease-in-out) infinite; }
+.guide-caret-move { transition: transform var(--motion-sketch) var(--ease-out); }
+@keyframes guide-caret-blink { 50% { opacity: 0; } }
+
+.guide-table-row, .guide-table-cell, .guide-after-line, .guide-new-line, .guide-anim {
+  transition: transform var(--motion-sketch) var(--ease-out), opacity var(--motion-sketch) var(--ease-out);
+}
+.is-fade-in { animation: guide-fade-in var(--motion-sketch) var(--ease-out) both; }
+@keyframes guide-fade-in { from { opacity: 0; } }
+.guide-lift-shadow { opacity: 0; transition: opacity var(--motion-slow) var(--ease-out); }
+.guide-table-row.is-lifted .guide-lift-shadow { opacity: 1; }
+.guide-row-body { transition: transform var(--motion-slow) var(--ease-out); }
+.guide-table-row.is-lifted .guide-row-body { transform: translate(-4px, -5px); }
+.guide-strike {
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  fill: none;
+  stroke-dasharray: 400;
+  stroke-dashoffset: 400;
+  transition: stroke-dashoffset var(--motion-sketch) var(--ease-out);
+}
+.guide-table-row.is-struck .guide-strike { stroke-dashoffset: 0; }
+.guide-table-row.is-nudge .guide-row-body { animation: guide-nudge var(--motion-sketch) var(--ease-out); }
+@keyframes guide-nudge { 40% { transform: translateY(-3px); } 100% { transform: translateY(0); } }
+.guide-arrow { stroke-dasharray: 300; stroke-dashoffset: 0; animation: guide-draw var(--motion-sketch) var(--ease-out) both; }
+@keyframes guide-draw { from { stroke-dashoffset: 300; } }
+
+.guide-keycaps { display: block; overflow: visible; }
+.guide-keycap-top { transition: transform var(--motion-default) var(--ease-out); }
+.guide-keycap.is-down .guide-keycap-top { transform: translate(1.5px, 3px); }
+.guide-keycap-face { fill: var(--overlay); }
+.guide-keycap-glyph { font-family: tokens.$mono; font-size: 12px; fill: var(--ink-strong); text-anchor: middle; dominant-baseline: central; }
+.guide-keycap.is-down .guide-keycap-glyph { fill: var(--accent); }
+.guide-keycap.is-empty .guide-keycap-glyph, .guide-keycap.is-off .guide-keycap-glyph {
+  font-family: tokens.$ui;
+  font-size: 11px;
+  fill: var(--muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .guide-caret, .guide-arrow, .is-fade-in, .guide-table-row.is-nudge .guide-row-body { animation: none; }
 }
 
 /* The remote control's pane, and the word in the status line while it is on. */

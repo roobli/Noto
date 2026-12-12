@@ -12,8 +12,9 @@
  * and inspected outside a running app.
  */
 
-import type { MenuShortcutV1, TreeSortV1 } from '../../shared/settings/v1/contracts';
-import { normalizeChord } from '../../shared/shortcuts/chord';
+import type { MenuCommandV1, MenuShortcutV1, TreeSortV1 } from '../../shared/settings/v1/contracts';
+import { acceleratorOf, normalizeChord } from '../../shared/shortcuts/chord';
+import { canHoldCommand, reservedChord, type ShortcutKeys } from '../../shared/shortcuts/bindings';
 import type { BrowserWindow, MenuItemConstructorOptions } from 'electron';
 import type { RecentFileV1, WorkspaceMenuCommandV1 } from '../../shared/workspace/v1/contracts';
 import { EXPORT_TARGETS, exportShape, needsPandoc } from './export-document';
@@ -81,6 +82,8 @@ export interface MenuTemplateOptions {
     readonly themePath?: string;
     /** Chords switched off in the Shortcuts pane, taken off the menu's items. */
     readonly disabledShortcuts?: readonly string[];
+    /** Keys the reader moved, by command id; see `withMovedKeys`. */
+    readonly shortcutKeys?: ShortcutKeys;
   };
 }
 
@@ -695,6 +698,77 @@ const ROLE_LABELS: Readonly<Record<string, string>> = {
   minimize: 'Minimize', close: 'Close Window', quit: 'Quit', hide: 'Hide', hideOthers: 'Hide Others',
   togglefullscreen: 'Enter Full Screen', resetZoom: 'Actual Size', zoomIn: 'Zoom In', zoomOut: 'Zoom Out',
 };
+
+/**
+ * Wider and Narrower answer in every sheet and in the page by their chord,
+ * not through the menu, so their keys stay where they are.
+ */
+const FIXED_KEYS: ReadonlySet<string> = new Set(['widen', 'narrow']);
+
+/**
+ * Every command the menu holds, keyed or not, with the key the template gave
+ * it: what the reader can move, give a key to, or put back. Read from the
+ * template before any key is moved, so each command's own key is known.
+ */
+export function menuCommands(template: readonly MenuItemConstructorOptions[], mac: boolean): MenuCommandV1[] {
+  const found: MenuCommandV1[] = [];
+  const walk = (items: readonly MenuItemConstructorOptions[], menu: string) => {
+    for (const item of items) {
+      if (Array.isArray(item.submenu)) { walk(item.submenu, menu); continue; }
+      const role = typeof item.role === 'string' ? item.role : undefined;
+      const accelerator = typeof item.accelerator === 'string' ? item.accelerator : role ? roleChord(role, mac) : undefined;
+      const chord = accelerator ? normalizeChord(accelerator, 'accelerator', mac) ?? '' : '';
+      if (role) {
+        if (!chord) continue;
+        found.push({ id: `role:${role}`, label: ROLE_LABELS[role] ?? role, menu, defaultChord: chord, fixed: true, hidden: item.visible === false });
+        continue;
+      }
+      if (item.id === undefined || typeof item.click !== 'function') continue;
+      found.push({
+        id: item.id,
+        label: (item.label ?? '').replace(/…$/, ''),
+        menu,
+        defaultChord: chord,
+        fixed: FIXED_KEYS.has(item.id),
+        hidden: item.visible === false,
+      });
+    }
+  };
+  for (const top of template) {
+    const named = menuName(top.label)
+      || (typeof top.role === 'string' ? top.role.charAt(0).toUpperCase() + top.role.slice(1).replace(/menu$/i, '') : 'App');
+    if (Array.isArray(top.submenu)) walk(top.submenu, named);
+  }
+  return found;
+}
+
+/**
+ * The template with the reader's keys in place of the menu's own: a moved
+ * command gets its new accelerator, and one given no key loses its own. A
+ * command named without claiming its key (`registerAccelerator: false`)
+ * keeps that, since the editor answers to it there.
+ */
+export function withMovedKeys(
+  template: readonly MenuItemConstructorOptions[],
+  keys: ShortcutKeys,
+  mac = process.platform === 'darwin',
+): MenuItemConstructorOptions[] {
+  if (Object.keys(keys).length === 0) return [...template];
+  const move = (item: MenuItemConstructorOptions): MenuItemConstructorOptions => {
+    if (Array.isArray(item.submenu)) return { ...item, submenu: item.submenu.map(move) };
+    if (item.id === undefined || FIXED_KEYS.has(item.id) || typeof item.role === 'string') return item;
+    const chord = keys[item.id];
+    if (chord === undefined) return item;
+    if (chord === '') {
+      const { accelerator: _gone, registerAccelerator: _also, ...rest } = item;
+      return rest;
+    }
+    // Reject tampered settings values that would hijack typing or system chords.
+    if (!canHoldCommand(chord, mac) || reservedChord(chord, mac) !== null) return item;
+    return { ...item, accelerator: acceleratorOf(chord) };
+  };
+  return template.map(move);
+}
 
 function menuName(label: string | undefined): string {
   return (label ?? '').replace(/&/g, '');

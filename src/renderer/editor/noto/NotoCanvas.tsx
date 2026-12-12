@@ -16,6 +16,7 @@ import {
   resolveDeferredOpenSpans,
 } from '../../../shared/markdown/v3/roobli-md-adapter';
 import type { DocumentCount } from './word-count';
+import type { KeyRemap } from '../../../shared/shortcuts/bindings';
 
 export interface NotoCanvasProps {
   readonly document: NotoDocumentWire;
@@ -30,6 +31,8 @@ export interface NotoCanvasProps {
   readonly webEmbeds?: boolean;
   /** Chords switched off in the Shortcuts pane, which the editor's keys ignore. */
   readonly disabledShortcuts?: readonly string[];
+  /** The keys the reader moved, which the editor answers to instead. */
+  readonly movedKeys?: KeyRemap;
   /** Keep the line being written at the middle of the window. */
   readonly typewriterMode?: boolean;
   /** Close a bracket or a quote as it is opened. */
@@ -71,6 +74,7 @@ export function NotoCanvas({
   remoteImages,
   webEmbeds,
   disabledShortcuts,
+  movedKeys,
   typewriterMode,
   autoPair,
   todoCheckTime,
@@ -101,11 +105,11 @@ export function NotoCanvas({
   // rather than what the building effect captured when it began.
   const settingsNow = useRef({
     smartQuotes, smartDashes, smartEllipsis, spellCheck, remoteImages, webEmbeds, typewriterMode, autoPair,
-    todoCheckTime, disabledShortcuts, markHighlight, markSuperscript, markSubscript,
+    todoCheckTime, disabledShortcuts, movedKeys, markHighlight, markSuperscript, markSubscript,
   });
   settingsNow.current = {
     smartQuotes, smartDashes, smartEllipsis, spellCheck, remoteImages, webEmbeds, typewriterMode, autoPair,
-    todoCheckTime, disabledShortcuts, markHighlight, markSuperscript, markSubscript,
+    todoCheckTime, disabledShortcuts, movedKeys, markHighlight, markSuperscript, markSubscript,
   };
 
   useLayoutEffect(() => {
@@ -216,10 +220,10 @@ export function NotoCanvas({
   useEffect(() => {
     editorRef.current?.applySettings({
       smartQuotes, smartDashes, smartEllipsis, spellCheck, remoteImages, webEmbeds, typewriterMode, autoPair,
-      todoCheckTime, disabledShortcuts,
+      todoCheckTime, disabledShortcuts, movedKeys,
       markHighlight, markSuperscript, markSubscript,
     });
-  }, [smartQuotes, smartDashes, smartEllipsis, spellCheck, remoteImages, webEmbeds, typewriterMode, autoPair, todoCheckTime, disabledShortcuts, markHighlight, markSuperscript, markSubscript]);
+  }, [smartQuotes, smartDashes, smartEllipsis, spellCheck, remoteImages, webEmbeds, typewriterMode, autoPair, todoCheckTime, disabledShortcuts, movedKeys, markHighlight, markSuperscript, markSubscript]);
 
   return <div ref={hostRef} className="noto-editor-host" data-testid="noto-editor" />;
 }

@@ -25,6 +25,8 @@ export const SETTINGS_CHANNELS = {
   remoteRegenerate: 'noto:v1:settings:remote-regenerate',
   /** Every accelerator the application menu holds, for the Shortcuts pane. */
   listShortcuts: 'noto:v1:settings:list-shortcuts',
+  /** Temporarily suspend menu accelerators while the shortcut recorder listens. */
+  captureShortcuts: 'noto:v1:settings:capture-shortcuts',
 } as const;
 
 /** `system` follows the operating system, which is the honest default. */
@@ -328,6 +330,13 @@ export interface NotoSettingsV1 {
    */
   readonly disabledShortcuts: readonly string[];
   /**
+   * Menu commands whose key the reader moved, by command id, each to a chord
+   * in canonical form, or to an empty string for no key at all. Only what
+   * differs from the menu's own key is kept, so a key a later version
+   * changes still reaches someone who never moved it. Empty by default.
+   */
+  readonly shortcutKeys: Readonly<Record<string, string>>;
+  /**
    * The GitHub repository whose `index.json` lists the plugins Plugin
    * Center's marketplace offers, as `owner/repo`, or empty to turn the
    * marketplace off. Only the repository is a setting; the host is fixed, so
@@ -555,6 +564,7 @@ export const DEFAULT_SETTINGS: NotoSettingsV1 = Object.freeze({
   remoteImages: true,
   webEmbeds: false,
   disabledShortcuts: [],
+  shortcutKeys: {},
   pluginMarketplace: 'roobli/noto-plugins',
   codeLineNumbers: true,
   codeWrap: true,
@@ -696,9 +706,37 @@ export interface MenuShortcutV1 {
   readonly hidden: boolean;
 }
 
+/**
+ * One command the application menu holds, with or without a key, as main
+ * built it before any key was moved: what the reader can give a key, move
+ * one to, or put back. `defaultChord` is empty for a command with no key of
+ * its own. `fixed` marks one whose key cannot move: a role's, which Electron
+ * owns, and Wider and Narrower, which every sheet answers to by the chord.
+ */
+export interface MenuCommandV1 {
+  readonly id: string;
+  readonly label: string;
+  readonly menu: string;
+  readonly defaultChord: string;
+  readonly fixed: boolean;
+  readonly hidden: boolean;
+}
+
 export interface ShortcutsReplyV1 {
   readonly version: typeof NOTO_SETTINGS_VERSION;
   readonly menu: readonly MenuShortcutV1[];
+  readonly commands: readonly MenuCommandV1[];
+}
+
+export interface ShortcutsCaptureRequestV1 {
+  readonly version: typeof NOTO_SETTINGS_VERSION;
+  readonly requestId: string;
+  readonly capturing: boolean;
+}
+
+export interface ShortcutsCaptureReplyV1 {
+  readonly version: typeof NOTO_SETTINGS_VERSION;
+  readonly capturing: boolean;
 }
 
 export interface SystemFontsReplyV1 {
@@ -712,6 +750,7 @@ export interface NotoSettingsApiV1 {
   readThemeCss(request: SettingsRequestV1): Promise<SettingsResultV1<ThemeCssReplyV1>>;
   listFonts(request: SettingsRequestV1): Promise<SettingsResultV1<SystemFontsReplyV1>>;
   listShortcuts(request: SettingsRequestV1): Promise<SettingsResultV1<ShortcutsReplyV1>>;
+  setShortcutCapture(request: ShortcutsCaptureRequestV1): Promise<SettingsResultV1<ShortcutsCaptureReplyV1>>;
   remoteStatus(request: SettingsRequestV1): Promise<SettingsResultV1<RemoteStatusReplyV1>>;
   regenerateRemoteToken(request: SettingsRequestV1): Promise<SettingsResultV1<RemoteStatusReplyV1>>;
   onChanged(listener: (event: SettingsReplyV1) => void): () => void;

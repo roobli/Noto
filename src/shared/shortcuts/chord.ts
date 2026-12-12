@@ -122,6 +122,18 @@ export function chordOfEvent(
   return [...parts, key].join('+');
 }
 
+/**
+ * A canonical chord as an Electron accelerator, for a key the reader moved:
+ * `Mod+Ctrl+ArrowUp` is `CmdOrCtrl+Ctrl+Up`. Reading the result back with
+ * `normalizeChord(…, 'accelerator', mac)` gives the chord it was made from.
+ */
+export function acceleratorOf(chord: string): string {
+  const parts = chord.split('+');
+  const key = parts.pop() ?? '';
+  const held = parts.map((name) => (name === 'Mod' ? 'CmdOrCtrl' : name));
+  return [...held, key.startsWith('Arrow') ? key.slice(5) : key].join('+');
+}
+
 const MAC_GLYPHS: Readonly<Record<string, string>> = { Mod: '⌘', Ctrl: '⌃', Alt: '⌥', Shift: '⇧' };
 const KEY_GLYPHS: Readonly<Record<string, string>> = {
   ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→',

@@ -39,6 +39,8 @@ import {
   type ProseFaceV1,
   TREE_SORTS,
   type SystemFontsReplyV1,
+  type ShortcutsCaptureReplyV1,
+  type ShortcutsCaptureRequestV1,
   type ShortcutsReplyV1,
   type TreeSortV1,
   TREE_HELD,
@@ -61,6 +63,25 @@ const DISABLED_SHORTCUTS_MAX = 200;
 function isMarketplaceRepo(value: unknown): value is string {
   return typeof value === 'string'
     && (value === '' || /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}\/[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(value));
+}
+
+/** Past this many, a table of moved keys is not something a person made. */
+const SHORTCUT_KEYS_MAX = 300;
+const COMMAND_ID = /^[A-Za-z0-9][A-Za-z0-9:._-]{0,95}$/;
+
+function isShortcutKeys(value: unknown): value is Readonly<Record<string, string>> {
+  if (!record(value) || Array.isArray(value)) return false;
+  const entries = Object.entries(value);
+  return entries.length <= SHORTCUT_KEYS_MAX
+    && entries.every(([id, chord]) => COMMAND_ID.test(id) && (chord === '' || isCanonicalChord(chord)));
+}
+
+/** Kept entry by entry: one a later version cannot read is dropped, and the rest stay moved. */
+function shortcutKeysFrom(value: unknown): Readonly<Record<string, string>> {
+  if (!record(value) || Array.isArray(value)) return DEFAULT_SETTINGS.shortcutKeys;
+  return Object.fromEntries(Object.entries(value)
+    .filter(([id, chord]) => COMMAND_ID.test(id) && (chord === '' || isCanonicalChord(chord)))
+    .slice(0, SHORTCUT_KEYS_MAX)) as Record<string, string>;
 }
 
 function isDisabledShortcuts(value: unknown): value is readonly string[] {
@@ -191,6 +212,7 @@ export function coerceSettings(value: unknown): NotoSettingsV1 {
     disabledShortcuts: Array.isArray(value.disabledShortcuts)
       ? [...new Set(value.disabledShortcuts.filter(isCanonicalChord))].slice(0, DISABLED_SHORTCUTS_MAX)
       : DEFAULT_SETTINGS.disabledShortcuts,
+    shortcutKeys: shortcutKeysFrom(value.shortcutKeys),
     codeLineNumbers: typeof value.codeLineNumbers === 'boolean'
       ? value.codeLineNumbers
       : DEFAULT_SETTINGS.codeLineNumbers,
@@ -288,6 +310,7 @@ export function isSettingsWriteRequestV1(value: unknown): value is SettingsWrite
     if (key === 'leaveUnsaved') return isLeaveUnsaved(patch.leaveUnsaved);
     if (key === 'infoTab') return isInfoTab(patch.infoTab);
     if (key === 'disabledShortcuts') return isDisabledShortcuts(patch.disabledShortcuts);
+    if (key === 'shortcutKeys') return isShortcutKeys(patch.shortcutKeys);
     if (key === 'pluginMarketplace') return isMarketplaceRepo(patch.pluginMarketplace);
     if (key === 'proseFace') return PROSE_FACES.includes(patch.proseFace as ProseFaceV1);
     if (key === 'proseFontFamily') return isProseFontFamily(patch.proseFontFamily);
@@ -357,6 +380,7 @@ export function isSettingsReplyV1(value: unknown): value is SettingsReplyV1 {
     && typeof settings.remoteImages === 'boolean'
     && typeof settings.webEmbeds === 'boolean'
     && isDisabledShortcuts(settings.disabledShortcuts)
+    && isShortcutKeys(settings.shortcutKeys)
     && isMarketplaceRepo(settings.pluginMarketplace)
     && typeof settings.codeLineNumbers === 'boolean'
     && typeof settings.codeWrap === 'boolean'
@@ -405,6 +429,29 @@ export function isSystemFontsReplyV1(value: unknown): value is SystemFontsReplyV
       && name.length <= PROSE_FONT_FAMILY_MAX && !/[\0\r\n"']/.test(name));
 }
 
+export function isShortcutsCaptureRequestV1(value: unknown): value is ShortcutsCaptureRequestV1 {
+  return record(value)
+    && value.version === NOTO_SETTINGS_VERSION
+    && typeof value.requestId === 'string' && requestId.test(value.requestId)
+    && typeof value.capturing === 'boolean';
+}
+
+export function isShortcutsCaptureReplyV1(value: unknown): value is ShortcutsCaptureReplyV1 {
+  return record(value)
+    && value.version === NOTO_SETTINGS_VERSION
+    && typeof value.capturing === 'boolean';
+}
+
+export function isShortcutsCaptureResultV1(
+  value: unknown,
+  expectedRequestId: string,
+): value is SettingsResultV1<ShortcutsCaptureReplyV1> {
+  if (!record(value) || value.requestId !== expectedRequestId) return false;
+  if (value.ok === true) return isShortcutsCaptureReplyV1(value.value);
+  return value.ok === false && record(value.error)
+    && typeof value.error.code === 'string' && typeof value.error.message === 'string';
+}
+
 export function isShortcutsReplyV1(value: unknown): value is ShortcutsReplyV1 {
   return record(value) && value.version === NOTO_SETTINGS_VERSION
     && Array.isArray(value.menu) && value.menu.length <= 400
@@ -413,7 +460,14 @@ export function isShortcutsReplyV1(value: unknown): value is ShortcutsReplyV1 {
       && typeof item.label === 'string' && item.label.length <= 120
       && typeof item.menu === 'string' && item.menu.length <= 60
       && isCanonicalChord(item.chord)
-      && typeof item.locked === 'boolean' && typeof item.hidden === 'boolean');
+      && typeof item.locked === 'boolean' && typeof item.hidden === 'boolean')
+    && Array.isArray(value.commands) && value.commands.length <= 600
+    && value.commands.every((item) => record(item)
+      && typeof item.id === 'string' && COMMAND_ID.test(item.id)
+      && typeof item.label === 'string' && item.label.length <= 120
+      && typeof item.menu === 'string' && item.menu.length <= 60
+      && (item.defaultChord === '' || isCanonicalChord(item.defaultChord))
+      && typeof item.fixed === 'boolean' && typeof item.hidden === 'boolean');
 }
 
 export function isShortcutsResultV1(
