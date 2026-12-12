@@ -2230,7 +2230,7 @@ export class WorkspaceSession {
   async gitScope(scope: WorkspaceGitScopeV1, back: number): Promise<WorkspaceGitScopeReplyV1> {
     const root = this.folderRoot;
     if (root === null) {
-      return { version: NOTO_WORKSPACE_VERSION, state: 'not-git', scope, back, files: [], commit: null, more: false, truncated: false };
+      return { version: NOTO_WORKSPACE_VERSION, state: 'not-git', scope, back, files: [], commit: null, more: false, truncated: false, total: null, nearby: [] };
     }
     const started = Date.now();
     const reply = await this.scopes.files(root, scope, back);

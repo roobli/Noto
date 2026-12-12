@@ -24,6 +24,8 @@ import path from 'node:path';
 import { GitRunError, locate, type GitLocationV1, type GitRunner } from './git-marks';
 import { changeFromXY, vaultPathspec } from './git-status';
 import {
+  GIT_COMMIT_BODY_MAX,
+  GIT_SCOPE_NEARBY_MAX,
   NOTO_WORKSPACE_VERSION,
   type WorkspaceGitChangeV1,
   type WorkspaceGitScopeDiffReplyV1,
@@ -43,6 +45,35 @@ export const PLUMBING = [
   '--no-optional-locks', '-c', 'core.fsmonitor=false', '-c', 'core.quotePath=false', '-c', 'log.showSignature=false',
 ];
 const TIMEOUT_MS = 4_000;
+/** Commits read around the one asked for: this many newer, the rest older. */
+const NEARBY_NEWER = 6;
+const NEARBY_WINDOW = Math.min(GIT_SCOPE_NEARBY_MAX, 30);
+
+interface LogEntry {
+  readonly hash: string;
+  readonly short: string;
+  readonly author: string;
+  readonly date: string;
+  readonly parents: readonly string[];
+  readonly subject: string;
+  readonly body: string;
+}
+
+/** `git log -z` with the fields above, the body last since it is the one that may hold anything. */
+export function parseLog(output: string): LogEntry[] {
+  const out: LogEntry[] = [];
+  for (const record of output.split('\0')) {
+    const fields = record.replace(/^\n+/, '').split('\x1f');
+    if (fields.length < 7 || !/^[0-9a-f]{40,64}$/.test(fields[0]!)) continue;
+    const [hash, short, author, date, parents, subject] = fields as [string, string, string, string, string, string];
+    out.push({
+      hash, short, author, date, subject,
+      parents: parents.split(' ').filter(Boolean),
+      body: fields.slice(6).join('\x1f').replace(/\s+$/, '').slice(0, GIT_COMMIT_BODY_MAX),
+    });
+  }
+  return out;
+}
 /** A side of a diff past this is not read: the sheet would not draw it anyway. */
 const MAX_TEXT_BYTES = 2 * 1024 * 1024;
 /** Untracked files past this have their lines left uncounted. */
@@ -166,6 +197,9 @@ interface Where {
 }
 
 export class GitScopeReader {
+  /** Commit counts by repository, folder and HEAD (`total`). */
+  private readonly totals = new Map<string, number>();
+
   constructor(
     private readonly runner: () => Promise<GitRunner | null>,
     /** Which folder-relative files count, as the tree's marks decide. */
@@ -211,7 +245,8 @@ export class GitScopeReader {
   /** The files changed at `scope`, with their lines added and removed. */
   async files(root: string, scope: WorkspaceGitScopeV1, back: number): Promise<WorkspaceGitScopeReplyV1> {
     const reply = (state: WorkspaceGitScopeReplyV1['state'], rest: Partial<WorkspaceGitScopeReplyV1> = {}): WorkspaceGitScopeReplyV1 => ({
-      version: NOTO_WORKSPACE_VERSION, state, scope, back, files: [], commit: null, more: false, truncated: false, ...rest,
+      version: NOTO_WORKSPACE_VERSION, state, scope, back, files: [], commit: null, more: false, truncated: false,
+      total: null, nearby: [], ...rest,
     });
     let where: Where | null;
     try {
@@ -270,13 +305,20 @@ export class GitScopeReader {
     reply: (state: WorkspaceGitScopeReplyV1['state'], rest?: Partial<WorkspaceGitScopeReplyV1>) => WorkspaceGitScopeReplyV1,
   ): Promise<WorkspaceGitScopeReplyV1> {
     if (!(await this.hasHead(where))) return reply('ok');
+    // The commit asked for, a few newer and more older ones around it to step
+    // to by name, in one read. The message is read raw: its subject and body
+    // as written, which is how the page shows them.
+    const at = Math.max(0, Math.floor(back));
+    const start = Math.max(0, at - NEARBY_NEWER);
     const log = await this.git(where, [
-      'log', `--skip=${Math.max(0, Math.floor(back))}`, '-2', '--format=%H%x1f%h%x1f%s%x1f%an%x1f%aI%x1f%P%x1e', '--', spec,
+      'log', '-z', `--skip=${start}`, `-${NEARBY_WINDOW}`, '--format=%H%x1f%h%x1f%an%x1f%aI%x1f%P%x1f%s%x1f%b', '--', spec,
     ]);
-    const commits = log.split('\x1e').map((line) => line.trim()).filter(Boolean).map((line) => line.split('\x1f'));
-    const first = commits[0];
-    if (!first || first.length < 6) return reply('ok');
-    const [hash, short, subject, author, date, parents] = first as [string, string, string, string, string, string];
+    const entries = parseLog(log);
+    const nearby = entries.map((entry, index) => ({ back: start + index, short: entry.short, subject: entry.subject, date: entry.date }));
+    const first = entries[at - start];
+    if (!first) return reply('ok', { nearby, total: await this.total(where, spec) });
+    const { hash, short, subject, body, author, date, parents: parentList } = first;
+    const parents = parentList.join(' ');
     const parent = parents.split(' ').filter(Boolean)[0] ?? null;
     const range = parent ? [parent, hash] : [EMPTY_TREE, hash];
     const flags = ['-z', '--no-renames', '--no-ext-diff', '--no-textconv'];
@@ -297,9 +339,32 @@ export class GitScopeReader {
     return reply('ok', {
       files,
       truncated: files.length >= MAX_FILES,
-      more: commits.length > 1,
-      commit: { hash, short, subject, author, date, parent },
+      more: entries.length > at - start + 1,
+      commit: { hash, short, subject, body, author, date, parent, merge: parentList.length > 1 },
+      total: await this.total(where, spec),
+      nearby,
     });
+  }
+
+  /**
+   * How many commits touched `spec` from HEAD back, kept per HEAD, since a
+   * walk of the whole history is the one slow read here. Null when it could
+   * not be counted in time.
+   */
+  private async total(where: Where, spec: string): Promise<number | null> {
+    try {
+      const head = (await this.git(where, ['rev-parse', '--verify', '-q', 'HEAD'])).trim();
+      const key = `${where.toplevel}\0${spec}\0${head}`;
+      const known = this.totals.get(key);
+      if (known !== undefined) return known;
+      const count = Number.parseInt((await this.git(where, ['rev-list', '--count', 'HEAD', '--', spec])).trim(), 10);
+      if (!Number.isSafeInteger(count)) return null;
+      if (this.totals.size > 64) this.totals.clear();
+      this.totals.set(key, count);
+      return count;
+    } catch {
+      return null;
+    }
   }
 
   /**
@@ -351,7 +416,8 @@ export class GitScopeReader {
       const commit = listed.commit;
       if (commit === null) return none;
       [before, after] = await Promise.all([commit.parent ? blob(commit.parent) : Promise.resolve(null), blob(commit.hash)]);
-      labels = [`${commit.short}^`, commit.short];
+      // Words and the hash as git writes it; the head above each side is not where a hash is upper-cased.
+      labels = [commit.parent ? `Before · ${commit.parent.slice(0, commit.short.length)}` : 'Before the first commit', `After · ${commit.short}`];
     }
     return { version: NOTO_WORKSPACE_VERSION, before, after, beforeLabel: labels[0], afterLabel: labels[1], found: true };
   }

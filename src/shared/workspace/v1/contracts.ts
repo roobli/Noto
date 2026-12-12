@@ -1101,12 +1101,28 @@ export interface WorkspaceGitScopeCommitV1 {
   readonly hash: string;
   readonly short: string;
   readonly subject: string;
+  /** The message after its subject, exactly as written, trimmed at the end; at most `GIT_COMMIT_BODY_MAX`. */
+  readonly body: string;
   readonly author: string;
   /** ISO 8601, as the author's clock had it. */
   readonly date: string;
   /** The first parent; null for a first commit. */
   readonly parent: string | null;
+  /** More than one parent: what it changed is read against the first. */
+  readonly merge: boolean;
 }
+
+/** One commit beside the one listed, for stepping to it by name. */
+export interface WorkspaceGitScopeLogEntryV1 {
+  /** How far back it is: what `back` would be to list it. */
+  readonly back: number;
+  readonly short: string;
+  readonly subject: string;
+  readonly date: string;
+}
+
+export const GIT_COMMIT_BODY_MAX = 8000;
+export const GIT_SCOPE_NEARBY_MAX = 40;
 
 export interface WorkspaceGitScopeReplyV1 {
   readonly version: typeof NOTO_WORKSPACE_VERSION;
@@ -1118,6 +1134,10 @@ export interface WorkspaceGitScopeReplyV1 {
   readonly commit: WorkspaceGitScopeCommitV1 | null;
   /** For `commit`: an older commit touched the folder too. */
   readonly more: boolean;
+  /** For `commit`: how many commits touched the folder in all; null when not counted. */
+  readonly total: number | null;
+  /** For `commit`: the commits around the one listed, newest first. */
+  readonly nearby: readonly WorkspaceGitScopeLogEntryV1[];
   /** More files changed than are listed. */
   readonly truncated: boolean;
 }

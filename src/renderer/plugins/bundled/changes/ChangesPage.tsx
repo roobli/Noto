@@ -16,10 +16,12 @@ import type { CSSProperties, KeyboardEvent } from 'react';
 import type { DiffAction, DiffRequest, GitScope, GitScopeAnswer, RailPageHost } from '../../slots';
 import { FileGlyph, FolderGlyph, GitMark, sizeTreeGuides } from '../../ui-kit';
 import { changeCounts, changeTree, type ChangeNode } from './tree';
+import { CommitCard, commitWhen } from './commit-card';
+import { copyText } from '../../../clipboard-text';
 
 const WORDS = { modified: 'Changed', new: 'New', deleted: 'Deleted' } as const;
 const SCOPE_WORDS: Readonly<Record<GitScope, string>> = {
-  all: 'Uncommitted', staged: 'Staged', unstaged: 'Unstaged', commit: 'Last commit',
+  all: 'Uncommitted', staged: 'Staged', unstaged: 'Unstaged', commit: 'Commits',
 };
 const SCOPES: readonly GitScope[] = ['all', 'staged', 'unstaged', 'commit'];
 const SCOPE_KEYS: Readonly<Record<string, GitScope>> = { 1: 'all', 2: 'staged', 3: 'unstaged', 4: 'commit' };
@@ -106,12 +108,6 @@ function Level({ nodes, depth, active, folded, facts, onFold, onOpen, onMenu }: 
 }
 
 const baseName = (target: string) => target.split(/[\\/]/).filter(Boolean).pop() ?? target;
-
-function when(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return iso;
-  return date.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-}
 
 export function ChangesPage({ host }: { host: RailPageHost }) {
   const where = useSyncExternalStore(host.subscribe, () => {
@@ -228,23 +224,28 @@ export function ChangesPage({ host }: { host: RailPageHost }) {
       label: SCOPE_WORDS[one],
       title: `${SCOPE_WORDS[one]} (${index + 1})`,
       pressed: one === at,
+      group: 'view' as const,
       run: () => go(one, one === 'commit' ? (at === 'commit' ? steps : 0) : 0),
     }));
     if (at === 'commit') {
       actions.push(
-        { id: 'older', label: 'Older', title: 'The commit before ([)', ...(about?.more ? {} : { unavailable: 'No older commit touched this folder' }), run: () => go('commit', steps + 1) },
-        { id: 'newer', label: 'Newer', title: 'The commit after (])', ...(steps > 0 ? {} : { unavailable: 'This is the newest commit' }), run: () => go('commit', steps - 1) },
+        { id: 'older', label: 'Older', title: 'The commit before ([)', group: 'step', ...(about?.more ? {} : { unavailable: 'No older commit touched this folder' }), run: () => go('commit', steps + 1) },
+        { id: 'newer', label: 'Newer', title: 'The commit after (])', group: 'step', ...(steps > 0 ? {} : { unavailable: 'This is the newest commit' }), run: () => go('commit', steps - 1) },
       );
     }
     const scopeLine = at === 'commit'
-      ? (commit ? `${commit.short} · ${commit.subject} · ${when(commit.date)}` : 'No commit that far back')
+      ? (commit ? `${commit.short} · ${commit.subject} · ${commitWhen(commit.date)}` : 'No commit that far back')
       : SCOPE_WORDS[at];
+    const position = at === 'commit' && commit
+      ? (about?.total !== null && about?.total !== undefined ? `${steps + 1} of ${about.total.toLocaleString('en')}` : `${steps + 1} back`)
+      : undefined;
     const request: DiffRequest = {
       title: baseName(filePath),
       detail: texts.found ? scopeLine : `${scopeLine} · no change to this note here`,
       before: { label: texts.beforeLabel || SCOPE_WORDS[at], text: texts.before ?? '' },
       after: { label: texts.afterLabel || SCOPE_WORDS[at], text: texts.after ?? (texts.found ? '' : texts.before ?? '') },
       actions,
+      ...(position ? { position } : {}),
       keys: { 1: 'scope-all', 2: 'scope-staged', 3: 'scope-unstaged', 4: 'scope-commit', ...(at === 'commit' ? { '[': 'older', ']': 'newer' } : {}) },
     };
     host.showDiff(request);
@@ -317,21 +318,22 @@ export function ChangesPage({ host }: { host: RailPageHost }) {
     </p>
   ) : null;
 
+  // Two questions, as tabs: what is not committed yet, and what each commit did.
   const axis = (
-    <div className="changes-axis" role="group" aria-label="Compare" data-testid="changes-axis">
-      <button type="button" aria-pressed={scope !== 'commit'} data-testid="changes-axis-uncommitted"
+    <div className="noto-tabs changes-axis" role="group" aria-label="Compare" data-testid="changes-axis">
+      <button type="button" className="noto-tab" aria-pressed={scope !== 'commit'} data-testid="changes-axis-uncommitted"
         title="What is not committed yet (1)" onClick={() => pick('all')}>Uncommitted</button>
-      <button type="button" aria-pressed={scope === 'commit'} data-testid="changes-axis-commit"
-        title="What a commit did (4)" onClick={() => pick('commit')}>Last commit</button>
+      <button type="button" className="noto-tab" aria-pressed={scope === 'commit'} data-testid="changes-axis-commit"
+        title="What each commit did, newest first (4, then [ and ])" onClick={() => pick('commit')}>Commits</button>
     </div>
   );
   const sub = scope !== 'commit' ? (
-    <div className="changes-sub" role="group" aria-label="Which uncommitted changes" data-testid="changes-sub">
+    <div className="noto-filters changes-sub" role="group" aria-label="Which uncommitted changes" data-testid="changes-sub">
       {(['all', 'staged', 'unstaged'] as const).map((one, index) => (
-        <button key={one} type="button" aria-pressed={scope === one} data-testid={`changes-scope-${one}`}
+        <button key={one} type="button" className="noto-filter" aria-pressed={scope === one} data-testid={`changes-scope-${one}`}
           title={`${one === 'all' ? 'Everything not committed' : one === 'staged' ? 'Staged for the next commit' : 'Not staged'} (${index + 1})`}
           onClick={() => pick(one)}>
-          {one === 'all' ? 'All' : SCOPE_WORDS[one]} <span>{scopeCounts[one] ?? '·'}</span>
+          {one === 'all' ? 'All' : SCOPE_WORDS[one]}<span className="noto-count">{scopeCounts[one] ?? '·'}</span>
         </button>
       ))}
     </div>
@@ -339,15 +341,8 @@ export function ChangesPage({ host }: { host: RailPageHost }) {
   const commit = scope === 'commit' ? answer?.commit ?? null : null;
   const commitHead = scope === 'commit' && answer ? (
     commit ? (
-      <div className="changes-commit" data-testid="changes-commit">
-        <div className="changes-commit-nav">
-          <button type="button" aria-label="Older commit ([)" title="Older commit ([)" disabled={!answer.more} onClick={() => setBack((steps) => steps + 1)}>‹</button>
-          <span>{back === 0 ? 'Last commit' : `HEAD~${back}`}</span>
-          <button type="button" aria-label="Newer commit (])" title="Newer commit (])" disabled={back === 0} onClick={() => setBack((steps) => Math.max(0, steps - 1))}>›</button>
-        </div>
-        <div className="changes-commit-subject" data-testid="changes-commit-subject">{commit.subject}</div>
-        <div className="changes-commit-meta"><code>{commit.short}</code><span>{commit.author} · {when(commit.date)}</span></div>
-      </div>
+      <CommitCard answer={answer} back={back} where={narrowedTo !== null ? focusName : null}
+        onBack={(to) => setBack(Math.max(0, to))} copy={copyText} />
     ) : <p className="rail-empty">{back > 0 ? 'No older commit touched this folder.' : 'No commit has touched this folder yet.'}</p>
   ) : null;
 

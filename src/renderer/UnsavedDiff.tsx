@@ -127,6 +127,8 @@ export interface DiffBarAction {
   readonly unavailable?: string;
   /** The chosen one of a set that picks a view. */
   readonly pressed?: boolean;
+  /** `view`: a tab; `step`: an arrow either side of the position; otherwise a plain button. */
+  readonly group?: 'view' | 'step';
   readonly run: () => void;
 }
 
@@ -142,6 +144,46 @@ export interface DiffVersions {
   readonly actions?: readonly DiffBarAction[];
   /** A bare key that runs an action, by its id. */
   readonly keys?: Readonly<Record<string, string>>;
+  /** Where the version stands, as `3 of 128`, between the step arrows. */
+  readonly position?: string;
+}
+
+/**
+ * The version's row: the views it can be seen at as tabs, the step to an
+ * older or newer one either side of where it stands, then anything else.
+ */
+function DiffActions({ actions, position }: { readonly actions: readonly DiffBarAction[]; readonly position?: string }) {
+  const views = actions.filter((action) => action.group === 'view');
+  const steps = actions.filter((action) => action.group === 'step');
+  const rest = actions.filter((action) => action.group === undefined);
+  const plain = (action: DiffBarAction, className: string, label: ReactNode = action.label) => (
+    <button key={action.id} type="button" className={className}
+      data-testid={`version-diff-${action.id}`} aria-pressed={action.pressed === undefined ? undefined : action.pressed}
+      aria-label={typeof label === 'string' ? undefined : action.label}
+      disabled={Boolean(action.unavailable)} title={action.unavailable ?? action.title} onClick={action.run}>
+      {label}
+    </button>
+  );
+  const arrow = (forward: boolean) => (
+    <svg className="glyph" viewBox="0 0 16 16" aria-hidden="true"><path d={forward ? 'M6.25 4.25 10 8l-3.75 3.75' : 'M9.75 4.25 6 8l3.75 3.75'} /></svg>
+  );
+  return (
+    <div className="diff-actions" role="toolbar" aria-label="Version">
+      {views.length > 0 && (
+        <div className="noto-tabs" role="group" aria-label="Compare">
+          {views.map((action) => plain(action, 'noto-tab'))}
+        </div>
+      )}
+      {steps.length > 0 && (
+        <div className="diff-steps" role="group" aria-label="Step">
+          {steps[0] && plain(steps[0], 'icon-button diff-step', arrow(false))}
+          {position && <span className="diff-position" data-testid="version-diff-position">{position}</span>}
+          {steps[1] && plain(steps[1], 'icon-button diff-step', arrow(true))}
+        </div>
+      )}
+      {rest.map((action) => plain(action, action.pressed ? 'diff-action is-pressed' : 'diff-action'))}
+    </div>
+  );
 }
 
 export interface UnsavedDiffProps {
@@ -340,9 +382,9 @@ export function UnsavedDiff({ fileName, saved, current, layout, onLayout, onClos
             </button>
           </div>
         )}
-        <div className="diff-layouts" role="group" aria-label="Layout">
+        <div className="noto-tabs diff-layouts" role="group" aria-label="Layout">
           {LAYOUTS.map((option) => (
-            <button key={option.value} type="button" className="diff-layout" data-testid={`unsaved-diff-layout-${option.value}`}
+            <button key={option.value} type="button" className="noto-tab diff-layout" data-testid={`unsaved-diff-layout-${option.value}`}
               aria-pressed={layout === option.value} onClick={() => onLayout(option.value)}>
               {option.label}
             </button>
@@ -355,15 +397,7 @@ export function UnsavedDiff({ fileName, saved, current, layout, onLayout, onClos
       {/* What can be done with the version: a row of its own under the bar, so
           the title keeps its room and the buttons never stack. */}
       {versions?.actions && versions.actions.length > 0 && (
-        <div className="diff-actions" role="toolbar" aria-label="Version">
-          {versions.actions.map((action) => (
-            <button key={action.id} type="button" className={action.pressed ? 'diff-action is-pressed' : 'diff-action'}
-              data-testid={`version-diff-${action.id}`} aria-pressed={action.pressed === undefined ? undefined : action.pressed}
-              disabled={Boolean(action.unavailable)} title={action.unavailable ?? action.title} onClick={action.run}>
-              {action.label}
-            </button>
-          ))}
-        </div>
+        <DiffActions actions={versions.actions} position={versions.position} />
       )}
       {body}
     </div>

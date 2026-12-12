@@ -78,7 +78,7 @@ describe.skipIf(!hasGit)('the scopes of a real repository', () => {
   write('vault/plan.md', 'One.\nTwo.\nThree.\n');
   write('vault/sub/added.md', 'Added.\n');
   git('add', '.');
-  git('commit', '-qm', 'second');
+  git('commit', '-qm', 'second', '-m', 'The body,\nas written.\n\n  Indented, kept.');
   // Staged: a line in plan.md and old.md deleted. Unstaged: another line in
   // plan.md, an untracked note, and a change outside the vault.
   write('vault/plan.md', 'One, staged.\nTwo.\nThree.\n');
@@ -119,14 +119,32 @@ describe.skipIf(!hasGit)('the scopes of a real repository', () => {
   it('steps back through the commits that touched the folder', async () => {
     const last = await reader.files(vault, 'commit', 0);
     expect(last.commit?.subject).toBe('second');
+    // The message as written, line breaks and indent kept.
+    expect(last.commit?.body).toBe('The body,\nas written.\n\n  Indented, kept.');
+    expect(last.commit?.merge).toBe(false);
     expect(last.more).toBe(true);
+    // Where it stands, and the ones round it to go to by name.
+    expect(last.total).toBe(2);
+    expect(last.nearby.map((entry) => [entry.back, entry.subject])).toEqual([[0, 'second'], [1, 'first']]);
     expect(rows(last.files)).toEqual([['plan.md', 'modified', 1, 0], ['sub/added.md', 'new', 1, 0]]);
     const first = await reader.files(vault, 'commit', 1);
     expect(first.commit?.subject).toBe('first');
     expect(first.commit?.parent).toBeNull();
+    expect(first.commit?.body).toBe('');
     expect(first.more).toBe(false);
+    expect(first.total).toBe(2);
     expect(rows(first.files)).toEqual([['old.md', 'new', 1, 0], ['plan.md', 'new', 2, 0]]);
     expect((await reader.files(vault, 'commit', 2)).commit).toBeNull();
+  });
+
+  it('reads a log whose body holds anything, the field separator included', async () => {
+    const { parseLog } = await import('../../src/main/workspace/git-scope');
+    const hash = 'a'.repeat(40);
+    const entries = parseLog([`${hash}\x1faaaaaaa\x1fMe\x1f2026-12-11T08:00:00+08:00\x1f${'b'.repeat(40)} ${'c'.repeat(40)}\x1fMerge it\x1fline one\x1fstill the body\n\n`, ''].join('\0'));
+    expect(entries).toEqual([{
+      hash, short: 'aaaaaaa', author: 'Me', date: '2026-12-11T08:00:00+08:00', subject: 'Merge it',
+      parents: ['b'.repeat(40), 'c'.repeat(40)], body: 'line one\x1fstill the body',
+    }]);
   });
 
   it('gives a note the two texts each scope compares', async () => {
@@ -142,6 +160,10 @@ describe.skipIf(!hasGit)('the scopes of a real repository', () => {
     expect(await reader.texts(vault, at('plan.md'), 'commit', 0)).toMatchObject({
       before: 'One.\nTwo.\n', after: 'One.\nTwo.\nThree.\n',
     });
+    // Words and the hash as git writes it, never upper-cased.
+    const labelled = await reader.texts(vault, at('plan.md'), 'commit', 0);
+    expect(labelled.beforeLabel).toMatch(/^Before · [0-9a-f]{7,}$/);
+    expect(labelled.afterLabel).toMatch(/^After · [0-9a-f]{7,}$/);
     // A deletion has nothing after it; a new note nothing before it.
     expect(await reader.texts(vault, at('old.md'), 'staged', 0)).toMatchObject({ before: 'Old.\n', after: null });
     expect(await reader.texts(vault, at('fresh.md'), 'unstaged', 0)).toMatchObject({ before: null, after: 'Fresh.\nNotes.\n' });

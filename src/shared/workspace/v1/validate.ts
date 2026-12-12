@@ -13,6 +13,8 @@ import {
   ENTRY_ACTIONS,
   MAX_CONTENT_QUERY,
   NOTO_WORKSPACE_VERSION,
+  GIT_COMMIT_BODY_MAX,
+  GIT_SCOPE_NEARBY_MAX,
   WORKSPACE_MENU_COMMANDS,
   type WorkspaceEntryActionV1,
   type WorkspaceEntryReplyV1,
@@ -804,9 +806,14 @@ export function isWorkspaceGitScopeDiffRequestV1(value: unknown): value is Works
 const nullableCount = (value: unknown) => value === null || whole(value);
 
 export function isWorkspaceGitScopeReplyV1(value: unknown): value is WorkspaceGitScopeReplyV1 {
-  return record(value) && exact(value, ['version', 'state', 'scope', 'back', 'files', 'commit', 'more', 'truncated'])
+  return record(value) && exact(value, ['version', 'state', 'scope', 'back', 'files', 'commit', 'more', 'truncated', 'total', 'nearby'])
     && value.version === 1 && typeof value.state === 'string' && GIT_SCOPE_STATES.has(value.state)
     && isScopeFields(value) && typeof value.more === 'boolean' && typeof value.truncated === 'boolean'
+    && (value.total === null || (Number.isSafeInteger(value.total) && (value.total as number) >= 0))
+    && Array.isArray(value.nearby) && value.nearby.length <= GIT_SCOPE_NEARBY_MAX
+    && value.nearby.every((entry) => record(entry) && exact(entry, ['back', 'short', 'subject', 'date'])
+      && Number.isSafeInteger(entry.back) && (entry.back as number) >= 0
+      && text(entry.short, 64) && text(entry.subject, 1000) && text(entry.date, 64))
     && Array.isArray(value.files) && value.files.length <= GIT_SCOPE_FILES_MAX
     && value.files.every((file) => record(file)
       && exact(file, ['path', 'change', 'staged', 'unstaged', 'added', 'removed'])
@@ -815,9 +822,10 @@ export function isWorkspaceGitScopeReplyV1(value: unknown): value is WorkspaceGi
       && typeof file.staged === 'boolean' && typeof file.unstaged === 'boolean'
       && nullableCount(file.added) && nullableCount(file.removed))
     && (value.commit === null || (record(value.commit)
-      && exact(value.commit, ['hash', 'short', 'subject', 'author', 'date', 'parent'])
+      && exact(value.commit, ['hash', 'short', 'subject', 'body', 'author', 'date', 'parent', 'merge'])
       && typeof value.commit.hash === 'string' && /^[0-9a-f]{40,64}$/.test(value.commit.hash)
       && text(value.commit.short, 64) && text(value.commit.subject, 1000) && text(value.commit.author, 200)
+      && text(value.commit.body, GIT_COMMIT_BODY_MAX) && typeof value.commit.merge === 'boolean'
       && text(value.commit.date, 64)
       && (value.commit.parent === null || (typeof value.commit.parent === 'string' && /^[0-9a-f]{40,64}$/.test(value.commit.parent)))));
 }

@@ -4297,6 +4297,7 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
               afterLabel: versionDiff.request.after.label,
               actions: versionDiff.request.actions,
               keys: versionDiff.request.keys,
+              position: versionDiff.request.position,
             }}
             onClose={() => {
               closeVersionDiff(true);

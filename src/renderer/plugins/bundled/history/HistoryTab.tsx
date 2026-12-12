@@ -122,12 +122,12 @@ function HistoryTab({ host, onReveal }: { readonly host: InfoTabHost; readonly o
     setSelected({ kind: 'commit', hash: commit.hash });
     const actions: DiffAction[] = [
       {
-        id: 'older', label: 'Older', title: 'The commit before this one ([)',
+        id: 'older', label: 'Older', title: 'The commit before this one ([)', group: 'step',
         unavailable: parent ? undefined : unread ? 'Older commits are not read: the newest 1,000 are.' : 'This is the first commit of the note.',
         run: () => { void open(index + 1); },
       },
       {
-        id: 'newer', label: 'Newer', title: 'The commit after this one (])',
+        id: 'newer', label: 'Newer', title: 'The commit after this one (])', group: 'step',
         unavailable: index > 0 ? undefined : 'This is the latest commit.',
         run: () => { void open(index - 1); },
       },
@@ -159,6 +159,7 @@ function HistoryTab({ host, onReveal }: { readonly host: InfoTabHost; readonly o
       before: { label: parent ? when(parent.time) : unread ? 'Older commits not read' : 'Before', text: before },
       after: { label: when(commit.time), text: after },
       actions,
+      position: `${index + 1} of ${commits.length.toLocaleString('en')}${history?.more ? '+' : ''}`,
       keys: { '[': 'older', ']': 'newer' },
       onClose: () => setSelected((current) => (current?.kind === 'commit' && current.hash === commit.hash ? null : current)),
     };

@@ -179,6 +179,16 @@ test.describe('the Changes page', () => {
       await expect(plan).toHaveAttribute('data-change', 'new');
       await page.keyboard.press(']');
       await expect(view.getByTestId('changes-commit-subject')).toHaveText('second');
+      // Where it stands, and the commits round it, to go to by name.
+      await expect(view.getByTestId('changes-commit-position')).toContainText('1 of 2');
+      await view.getByTestId('changes-commit-position').click();
+      await expect(view.getByTestId('changes-commit-list').getByRole('option')).toHaveCount(2);
+      await view.getByTestId('changes-commit-list').getByRole('option', { name: /first/ }).click();
+      await expect(view.getByTestId('changes-commit-subject')).toHaveText('first');
+      await expect(view.getByTestId('changes-commit-position')).toContainText('2 of 2');
+      await expect(view.getByTestId('changes-commit-list')).toHaveCount(0);
+      await view.getByTestId('changes-commit-newer').click();
+      await expect(view.getByTestId('changes-commit-subject')).toHaveText('second');
 
       // A note's diff at the commit, and the sheet's own scope buttons.
       await plan.click();

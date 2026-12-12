@@ -354,6 +354,8 @@ export interface DiffRequest {
   readonly actions?: readonly DiffAction[];
   /** Keys that run an action while the view has the focus, as `[` for Older. */
   readonly keys?: Readonly<Record<string, string>>;
+  /** Where the version stands among its kind, as `3 of 128`, drawn between the step actions. */
+  readonly position?: string;
   /**
    * Called when the reader closes the view, by Close or Escape. Not when the
    * plugin closes it, opens another in its place, or the note changes: the
@@ -372,6 +374,12 @@ export interface DiffAction {
   readonly unavailable?: string;
   /** Drawn as chosen: one of a set of buttons that pick a view, the one in front. */
   readonly pressed?: boolean;
+  /**
+   * How it is drawn: `view` actions are tabs (one of them `pressed`), `step`
+   * actions are the older and newer arrows round the `position`, the rest
+   * plain buttons after them.
+   */
+  readonly group?: 'view' | 'step';
   run(): void;
 }
 
