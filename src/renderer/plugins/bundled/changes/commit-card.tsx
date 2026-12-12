@@ -11,6 +11,7 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import type { GitScopeAnswer } from '../../slots';
+import { GIT_SCOPE_BACK_MAX } from '../../../../shared/workspace/v1/contracts';
 
 /** "today 08:00", "yesterday 08:00", "Mon 08:00", "Dec 10", "Dec 10, 2025". */
 export function commitWhen(iso: string, now: Date = new Date()): string {
@@ -50,6 +51,17 @@ export function subjectParts(subject: string): { readonly prefix: string; readon
   return match ? { prefix: match[1]!, rest: match[2]! } : { prefix: '', rest: subject };
 }
 
+/**
+ * Whether a commit older than `back` is known to exist: the answer for `back`
+ * says so, or the commits read round an earlier one list it. Keys pressed
+ * faster than git answers go only as far as that.
+ */
+export function olderExists(answer: GitScopeAnswer | null, back: number): boolean {
+  if (!answer || back >= GIT_SCOPE_BACK_MAX) return false;
+  if (answer.back === back) return answer.more;
+  return answer.nearby.some((entry) => entry.back === back + 1);
+}
+
 /** Lines of a body shown before it folds. */
 const BODY_LINES = 3;
 
@@ -61,9 +73,11 @@ function Chevron({ way }: { readonly way: 'older' | 'newer' }) {
   );
 }
 
-export function CommitCard({ answer, back, where, onBack, copy }: {
+export function CommitCard({ answer, back, pending = false, where, onBack, copy }: {
   readonly answer: GitScopeAnswer;
   readonly back: number;
+  /** Another commit is being read; this one stays, dimmed, until it comes. */
+  readonly pending?: boolean;
   /** The folder the commits are counted in, when the tree is focused on one. */
   readonly where: string | null;
   readonly onBack: (back: number) => void;
@@ -72,11 +86,19 @@ export function CommitCard({ answer, back, where, onBack, copy }: {
   const commit = answer.commit!;
   const [listOpen, setListOpen] = useState(false);
   const [bodyOpen, setBodyOpen] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<'no' | 'yes' | 'refused'>('no');
   const [cursor, setCursor] = useState(back);
   const list = useRef<HTMLUListElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
-  useEffect(() => { setBodyOpen(false); setCopied(false); setCursor(back); }, [commit.hash, back]);
+  useEffect(() => { setBodyOpen(false); setCopied('no'); setCursor(back); }, [commit.hash, back]);
+  // "Copied" says it once and goes back to the hash.
+  useEffect(() => {
+    if (copied === 'no') return undefined;
+    const timer = window.setTimeout(() => setCopied('no'), 1500);
+    return () => window.clearTimeout(timer);
+  }, [copied]);
+  const listId = `commit-list-${commit.hash.slice(0, 12)}`;
+  const canOlder = olderExists(answer, back);
   useLayoutEffect(() => {
     if (!listOpen) return;
     list.current?.querySelector<HTMLElement>(`[data-back="${cursor}"]`)?.focus();
@@ -108,34 +130,38 @@ export function CommitCard({ answer, back, where, onBack, copy }: {
   };
 
   return (
-    <section className="commit-card" data-testid="changes-commit" aria-label={`Commit ${commit.short}`}>
+    <section className={pending ? 'commit-card is-pending' : 'commit-card'} data-testid="changes-commit"
+      aria-label={`Commit ${commit.short}`} aria-busy={pending || undefined}>
       <div className="commit-nav">
+        {/* aria-disabled, not disabled: an arrow that runs out keeps the focus, so [ and ] still reach the page. */}
         <button type="button" className="icon-button commit-step" aria-label="Older commit" title="Older commit ([)"
-          data-testid="changes-commit-older" disabled={!answer.more} onClick={() => onBack(back + 1)}>
+          data-testid="changes-commit-older" aria-disabled={!canOlder}
+          onClick={() => { if (canOlder) onBack(back + 1); }}>
           <Chevron way="older" />
         </button>
         <button ref={opener} type="button" className="commit-position" data-testid="changes-commit-position"
-          aria-expanded={listOpen} aria-haspopup="listbox" title="Commits around this one"
+          aria-expanded={listOpen} aria-haspopup="listbox" aria-controls={listOpen ? listId : undefined} title="Commits around this one"
           onClick={() => setListOpen((open) => !open)}>
           <span>{position}</span>
           {where && <span className="commit-where"> in {where}</span>}
           <svg className="commit-caret" viewBox="0 0 10 10" aria-hidden="true"><path d="M2.5 4 5 6.5 7.5 4" /></svg>
         </button>
         <button type="button" className="icon-button commit-step" aria-label="Newer commit" title="Newer commit (])"
-          data-testid="changes-commit-newer" disabled={back === 0} onClick={() => onBack(Math.max(0, back - 1))}>
+          data-testid="changes-commit-newer" aria-disabled={back === 0}
+          onClick={() => { if (back > 0) onBack(back - 1); }}>
           <Chevron way="newer" />
         </button>
       </div>
 
       {listOpen && (
-        <ul ref={list} className="commit-list" role="listbox" aria-label="Commits" data-testid="changes-commit-list" onKeyDown={onListKey}>
+        <ul ref={list} id={listId} className="commit-list" role="listbox" aria-label="Commits" data-testid="changes-commit-list" onKeyDown={onListKey}>
           {newest > 0 && (
-            <li><button type="button" className="commit-list-more" tabIndex={-1} onClick={() => pick(Math.max(0, newest - 1))}>Newer…</button></li>
+            <li role="presentation"><button type="button" className="commit-list-more" tabIndex={-1} onClick={() => pick(Math.max(0, newest - 1))}>Newer…</button></li>
           )}
           {nearby.map((entry) => {
             const parts = subjectParts(entry.subject);
             return (
-              <li key={entry.back}>
+              <li key={entry.back} role="presentation">
                 <button type="button" role="option" aria-selected={entry.back === back} data-back={entry.back}
                   tabIndex={entry.back === cursor ? 0 : -1}
                   className={entry.back === back ? 'commit-list-row is-current' : 'commit-list-row'}
@@ -147,8 +173,8 @@ export function CommitCard({ answer, back, where, onBack, copy }: {
               </li>
             );
           })}
-          {answer.total !== null && oldest + 1 < answer.total && (
-            <li><button type="button" className="commit-list-more" tabIndex={-1} onClick={() => pick(oldest + 1)}>Older…</button></li>
+          {answer.total !== null && oldest + 1 < answer.total && oldest < GIT_SCOPE_BACK_MAX && (
+            <li role="presentation"><button type="button" className="commit-list-more" tabIndex={-1} onClick={() => pick(oldest + 1)}>Older…</button></li>
           )}
         </ul>
       )}
@@ -175,8 +201,8 @@ export function CommitCard({ answer, back, where, onBack, copy }: {
           {commit.parent === null && <span className="commit-tag">first commit</span>}
         </span>
         <button type="button" className="commit-hash" data-testid="changes-commit-hash" title={`${commit.hash}. Copy it`}
-          onClick={() => { void copy(commit.hash).then(setCopied); }}>
-          {copied ? 'Copied' : commit.short}
+          aria-live="polite" onClick={() => { void copy(commit.hash).then((done) => setCopied(done ? 'yes' : 'refused')); }}>
+          {copied === 'yes' ? 'Copied' : copied === 'refused' ? 'Could not copy' : commit.short}
         </button>
       </p>
     </section>

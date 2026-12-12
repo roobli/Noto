@@ -14,6 +14,8 @@ import {
   MAX_CONTENT_QUERY,
   NOTO_WORKSPACE_VERSION,
   GIT_COMMIT_BODY_MAX,
+  GIT_COMMIT_SUBJECT_MAX,
+  GIT_SCOPE_BACK_MAX,
   GIT_SCOPE_NEARBY_MAX,
   WORKSPACE_MENU_COMMANDS,
   type WorkspaceEntryActionV1,
@@ -787,7 +789,7 @@ const GIT_SCOPE_TEXT_MAX = 2 * 1024 * 1024;
 
 function isScopeFields(value: Record<string, unknown>): boolean {
   return typeof value.scope === 'string' && (GIT_SCOPES as readonly string[]).includes(value.scope)
-    && whole(value.back) && (value.back as number) <= 10_000;
+    && whole(value.back) && (value.back as number) <= GIT_SCOPE_BACK_MAX;
 }
 
 export function isWorkspaceGitScopeRequestV1(value: unknown): value is WorkspaceGitScopeRequestV1 {
@@ -813,7 +815,7 @@ export function isWorkspaceGitScopeReplyV1(value: unknown): value is WorkspaceGi
     && Array.isArray(value.nearby) && value.nearby.length <= GIT_SCOPE_NEARBY_MAX
     && value.nearby.every((entry) => record(entry) && exact(entry, ['back', 'short', 'subject', 'date'])
       && Number.isSafeInteger(entry.back) && (entry.back as number) >= 0
-      && text(entry.short, 64) && text(entry.subject, 1000) && text(entry.date, 64))
+      && text(entry.short, 64) && text(entry.subject, GIT_COMMIT_SUBJECT_MAX) && text(entry.date, 64))
     && Array.isArray(value.files) && value.files.length <= GIT_SCOPE_FILES_MAX
     && value.files.every((file) => record(file)
       && exact(file, ['path', 'change', 'staged', 'unstaged', 'added', 'removed'])
@@ -824,7 +826,7 @@ export function isWorkspaceGitScopeReplyV1(value: unknown): value is WorkspaceGi
     && (value.commit === null || (record(value.commit)
       && exact(value.commit, ['hash', 'short', 'subject', 'body', 'author', 'date', 'parent', 'merge'])
       && typeof value.commit.hash === 'string' && /^[0-9a-f]{40,64}$/.test(value.commit.hash)
-      && text(value.commit.short, 64) && text(value.commit.subject, 1000) && text(value.commit.author, 200)
+      && text(value.commit.short, 64) && text(value.commit.subject, GIT_COMMIT_SUBJECT_MAX) && text(value.commit.author, 200)
       && text(value.commit.body, GIT_COMMIT_BODY_MAX) && typeof value.commit.merge === 'boolean'
       && text(value.commit.date, 64)
       && (value.commit.parent === null || (typeof value.commit.parent === 'string' && /^[0-9a-f]{40,64}$/.test(value.commit.parent)))));

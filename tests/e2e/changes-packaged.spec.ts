@@ -189,6 +189,15 @@ test.describe('the Changes page', () => {
       await expect(view.getByTestId('changes-commit-list')).toHaveCount(0);
       await view.getByTestId('changes-commit-newer').click();
       await expect(view.getByTestId('changes-commit-subject')).toHaveText('second');
+      await expect(view.getByTestId('changes-commit-newer')).toHaveAttribute('aria-disabled', 'true');
+      // The keys stay with the page after a step, and go no further than the oldest commit.
+      await page.keyboard.press('[');
+      await page.keyboard.press('[');
+      await page.keyboard.press('[');
+      await expect(view.getByTestId('changes-commit-subject')).toHaveText('first');
+      await expect(view.getByTestId('changes-commit-position')).toContainText('2 of 2');
+      await page.keyboard.press(']');
+      await expect(view.getByTestId('changes-commit-subject')).toHaveText('second');
 
       // A note's diff at the commit, and the sheet's own scope buttons.
       await plan.click();

@@ -1122,6 +1122,10 @@ export interface WorkspaceGitScopeLogEntryV1 {
 }
 
 export const GIT_COMMIT_BODY_MAX = 8000;
+/** The longest subject a reply carries; git has no limit of its own. */
+export const GIT_COMMIT_SUBJECT_MAX = 1000;
+/** How far back a scope may be asked to step. */
+export const GIT_SCOPE_BACK_MAX = 10_000;
 export const GIT_SCOPE_NEARBY_MAX = 40;
 
 export interface WorkspaceGitScopeReplyV1 {

@@ -16,7 +16,8 @@ import type { CSSProperties, KeyboardEvent } from 'react';
 import type { DiffAction, DiffRequest, GitScope, GitScopeAnswer, RailPageHost } from '../../slots';
 import { FileGlyph, FolderGlyph, GitMark, sizeTreeGuides } from '../../ui-kit';
 import { changeCounts, changeTree, type ChangeNode } from './tree';
-import { CommitCard, commitWhen } from './commit-card';
+import { CommitCard, commitWhen, olderExists } from './commit-card';
+import { GIT_SCOPE_BACK_MAX } from '../../../../shared/workspace/v1/contracts';
 import { copyText } from '../../../clipboard-text';
 
 const WORDS = { modified: 'Changed', new: 'New', deleted: 'Deleted' } as const;
@@ -136,6 +137,8 @@ export function ChangesPage({ host }: { host: RailPageHost }) {
   const [uncommitted, setUncommitted] = useState<GitScopeAnswer | null>(null);
   const askedRef = useRef('');
   const [chosen, setChosen] = useState<GitScopeAnswer | null>(null);
+  /** The scope and step whose read git refused, so the page says so instead of waiting for ever. */
+  const [refused, setRefused] = useState<string | null>(null);
   // The marks move on every save; a burst of them is read once, a moment
   // after it settles, rather than once each.
   useEffect(() => {
@@ -154,7 +157,10 @@ export function ChangesPage({ host }: { host: RailPageHost }) {
     const wait = askedRef.current === asked ? REREAD_MS : 0;
     askedRef.current = asked;
     const timer = window.setTimeout(() => {
-      void git.scope(scope, scope === 'commit' ? back : 0).then((answer) => { if (live) setChosen(answer); });
+      void git.scope(scope, scope === 'commit' ? back : 0).then((answer) => {
+        if (!live) return;
+        if (answer) { setChosen(answer); setRefused(null); } else setRefused(asked);
+      });
     }, wait);
     return () => { live = false; window.clearTimeout(timer); };
   }, [git, repository, current, scope, back]);
@@ -229,8 +235,8 @@ export function ChangesPage({ host }: { host: RailPageHost }) {
     }));
     if (at === 'commit') {
       actions.push(
-        { id: 'older', label: 'Older', title: 'The commit before ([)', group: 'step', ...(about?.more ? {} : { unavailable: 'No older commit touched this folder' }), run: () => go('commit', steps + 1) },
-        { id: 'newer', label: 'Newer', title: 'The commit after (])', group: 'step', ...(steps > 0 ? {} : { unavailable: 'This is the newest commit' }), run: () => go('commit', steps - 1) },
+        { id: 'older', label: 'Older', title: 'The commit before ([)', group: 'older', ...(about?.more && steps < GIT_SCOPE_BACK_MAX ? {} : { unavailable: 'No older commit touched this folder' }), run: () => go('commit', steps + 1) },
+        { id: 'newer', label: 'Newer', title: 'The commit after (])', group: 'newer', ...(steps > 0 ? {} : { unavailable: 'This is the newest commit' }), run: () => go('commit', steps - 1) },
       );
     }
     const scopeLine = at === 'commit'
@@ -281,21 +287,36 @@ export function ChangesPage({ host }: { host: RailPageHost }) {
     setScope(next);
     if (next !== 'commit') setBack(0);
   }, []);
+  /** A step to another commit, which keeps the keys with the page while the card is read again. */
+  const stepTo = useCallback((to: number) => {
+    keepKeys.current = page.current?.contains(document.activeElement) === true;
+    setBack(Math.max(0, Math.min(GIT_SCOPE_BACK_MAX, to)));
+  }, []);
   useLayoutEffect(() => {
     if (!keepKeys.current) return;
     keepKeys.current = false;
     const holder = page.current;
     if (!holder || holder.contains(document.activeElement)) return;
     holder.querySelector<HTMLElement>(scope === 'commit' ? '[data-testid="changes-axis-commit"]' : '[data-testid="changes-axis-uncommitted"]')?.focus();
-  }, [scope]);
+  }, [scope, back]);
   const onKeyDown = useCallback((event: KeyboardEvent<HTMLDivElement>) => {
     if (event.metaKey || event.ctrlKey || event.altKey) return;
     const next = SCOPE_KEYS[event.key];
     if (next) { event.preventDefault(); pick(next); return; }
     if (state.current.scope !== 'commit') return;
-    if (event.key === '[' && chosen?.more) { event.preventDefault(); setBack((steps) => steps + 1); }
+    if (event.key === '[' && olderExists(chosen, state.current.back)) { event.preventDefault(); setBack((steps) => Math.min(GIT_SCOPE_BACK_MAX, steps + 1)); }
     if (event.key === ']' && state.current.back > 0) { event.preventDefault(); setBack((steps) => Math.max(0, steps - 1)); }
   }, [chosen, pick]);
+
+  // Stepped past the oldest commit (a key pressed again while the last read
+  // was on its way): back to the oldest one there is.
+  useEffect(() => {
+    if (scope !== 'commit' || !chosen || chosen.scope !== 'commit' || chosen.back !== back) return;
+    if (chosen.commit === null && back > 0) {
+      const oldest = chosen.nearby.length > 0 ? chosen.nearby[chosen.nearby.length - 1]!.back : back - 1;
+      setBack(Math.max(0, Math.min(back - 1, oldest)));
+    }
+  }, [chosen, scope, back]);
 
   if (!root) return <p className="rail-empty">Open a folder to see what changed in it.</p>;
   if (!git) return <p className="rail-empty">Changes needs to read git.</p>;
@@ -339,10 +360,12 @@ export function ChangesPage({ host }: { host: RailPageHost }) {
     </div>
   ) : null;
   const commit = scope === 'commit' ? answer?.commit ?? null : null;
-  const commitHead = scope === 'commit' && answer ? (
-    commit ? (
-      <CommitCard answer={answer} back={back} where={narrowedTo !== null ? focusName : null}
-        onBack={(to) => setBack(Math.max(0, to))} copy={copyText} />
+  // While the next commit is read, the one before stays on the card, dimmed, so it does not jump.
+  const shown = scope === 'commit' ? (answer ?? (chosen?.scope === 'commit' && chosen.commit ? chosen : null)) : null;
+  const commitHead = scope === 'commit' && shown ? (
+    shown.commit ? (
+      <CommitCard answer={shown} back={shown.back} pending={shown !== answer} where={narrowedTo !== null ? focusName : null}
+        onBack={stepTo} copy={copyText} />
     ) : <p className="rail-empty">{back > 0 ? 'No older commit touched this folder.' : 'No commit has touched this folder yet.'}</p>
   ) : null;
 
@@ -351,8 +374,10 @@ export function ChangesPage({ host }: { host: RailPageHost }) {
     counts.new ? `${counts.new} new` : '',
     counts.deleted ? `${counts.deleted} deleted` : '',
   ].filter(Boolean).join(' · ');
-  const loading = scope !== 'all' && answer === null;
-  const empty = loading ? 'Reading git…'
+  const failed = scope !== 'all' && answer === null && refused === `${scope}:${scope === 'commit' ? back : 0}`;
+  const loading = scope !== 'all' && answer === null && !failed;
+  const empty = failed ? 'Git could not answer for this view. Try another, or come back to it.'
+    : loading ? 'Reading git…'
     : scope === 'staged' ? (narrowedTo !== null ? `Nothing staged in ${focusName}.` : 'Nothing is staged.')
       : scope === 'unstaged' ? (narrowedTo !== null ? `Nothing unstaged in ${focusName}.` : 'Nothing is unstaged.')
         : scope === 'commit' ? (commit ? `That commit changed nothing${narrowedTo !== null ? ` in ${focusName}` : ' here'}.` : '')

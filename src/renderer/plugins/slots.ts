@@ -375,11 +375,11 @@ export interface DiffAction {
   /** Drawn as chosen: one of a set of buttons that pick a view, the one in front. */
   readonly pressed?: boolean;
   /**
-   * How it is drawn: `view` actions are tabs (one of them `pressed`), `step`
-   * actions are the older and newer arrows round the `position`, the rest
-   * plain buttons after them.
+   * How it is drawn: `view` actions are tabs (one of them `pressed`); `older`
+   * and `newer` are the arrows either side of the `position`; the rest plain
+   * buttons after them.
    */
-  readonly group?: 'view' | 'step';
+  readonly group?: 'view' | 'older' | 'newer';
   run(): void;
 }
 

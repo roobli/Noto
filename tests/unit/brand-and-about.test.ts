@@ -180,3 +180,20 @@ describe('the logo board', () => {
     }
   });
 });
+
+describe('stepping through commits faster than git answers', () => {
+  it('goes only as far as an answer has said there is', async () => {
+    const { olderExists } = await import('../../src/renderer/plugins/bundled/changes/commit-card');
+    const answer = (back: number, more: boolean, nearby: number[]) => ({
+      state: 'ok' as const, scope: 'commit' as const, back, files: [], commit: null, more, truncated: false, total: 45,
+      nearby: nearby.map((at) => ({ back: at, short: 'abcdef0', subject: 's', date: '2026-12-11T08:00:00Z' })),
+    });
+    // The answer for 43 lists 44 as the last there is: 43 may step, 44 may not.
+    const at43 = answer(43, true, [37, 38, 39, 40, 41, 42, 43, 44]);
+    expect(olderExists(at43, 43)).toBe(true);
+    expect(olderExists(at43, 44)).toBe(false);
+    expect(olderExists(answer(44, false, [44]), 44)).toBe(false);
+    expect(olderExists(null, 0)).toBe(false);
+    expect(olderExists(answer(10_000, true, []), 10_000)).toBe(false);
+  });
+});

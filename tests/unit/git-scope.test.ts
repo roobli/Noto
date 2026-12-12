@@ -147,6 +147,13 @@ describe.skipIf(!hasGit)('the scopes of a real repository', () => {
     }]);
   });
 
+  it('cuts a subject longer than a reply carries, rather than have the reply refused', async () => {
+    const { parseLog } = await import('../../src/main/workspace/git-scope');
+    const { GIT_COMMIT_SUBJECT_MAX } = await import('../../src/shared/workspace/v1/contracts');
+    const [entry] = parseLog(`${'d'.repeat(40)}\x1fddddddd\x1fMe\x1f2026-12-11T08:00:00Z\x1f\x1f${'long '.repeat(400)}\x1f`);
+    expect(entry!.subject.length).toBe(GIT_COMMIT_SUBJECT_MAX);
+  });
+
   it('gives a note the two texts each scope compares', async () => {
     expect(await reader.texts(vault, at('plan.md'), 'staged', 0)).toMatchObject({
       found: true, before: 'One.\nTwo.\nThree.\n', after: 'One, staged.\nTwo.\nThree.\n', beforeLabel: 'Last commit', afterLabel: 'Staged',

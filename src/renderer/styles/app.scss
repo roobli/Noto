@@ -694,7 +694,7 @@ button:disabled { color: var(--muted); opacity: 0.7; }
   &:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 }
 
-.noto-count { color: color-mix(in srgb, var(--muted) 85%, transparent); font-size: 11px; font-variant-numeric: tabular-nums; }
+.noto-count { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
 
 /* Changes: the two questions, then the filters or the commit. */
 .changes-axis { margin: 2px 12px 8px; }
@@ -711,6 +711,9 @@ button:disabled { color: var(--muted); opacity: 0.7; }
   font: 400 12px/1.5 tokens.$ui;
 }
 
+/* Another commit on its way: this one stays, a shade quieter, so the card does not jump. */
+.commit-card.is-pending > :not(.commit-nav) { opacity: 0.55; transition: opacity var(--motion-fast) var(--ease-out); }
+
 .commit-nav {
   display: grid;
   grid-template-columns: 24px minmax(0, 1fr) 24px;
@@ -719,6 +722,7 @@ button:disabled { color: var(--muted); opacity: 0.7; }
 }
 
 .commit-step { width: 24px; height: 24px; }
+.commit-step[aria-disabled='true'] { opacity: 0.35; cursor: default; }
 .commit-step .glyph { width: 14px; height: 14px; }
 
 .commit-position {

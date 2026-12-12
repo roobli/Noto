@@ -127,8 +127,8 @@ export interface DiffBarAction {
   readonly unavailable?: string;
   /** The chosen one of a set that picks a view. */
   readonly pressed?: boolean;
-  /** `view`: a tab; `step`: an arrow either side of the position; otherwise a plain button. */
-  readonly group?: 'view' | 'step';
+  /** `view`: a tab; `older` and `newer`: the arrows either side of the position; otherwise a plain button. */
+  readonly group?: 'view' | 'older' | 'newer';
   readonly run: () => void;
 }
 
@@ -154,7 +154,8 @@ export interface DiffVersions {
  */
 function DiffActions({ actions, position }: { readonly actions: readonly DiffBarAction[]; readonly position?: string }) {
   const views = actions.filter((action) => action.group === 'view');
-  const steps = actions.filter((action) => action.group === 'step');
+  const older = actions.find((action) => action.group === 'older');
+  const newer = actions.find((action) => action.group === 'newer');
   const rest = actions.filter((action) => action.group === undefined);
   const plain = (action: DiffBarAction, className: string, label: ReactNode = action.label) => (
     <button key={action.id} type="button" className={className}
@@ -174,11 +175,11 @@ function DiffActions({ actions, position }: { readonly actions: readonly DiffBar
           {views.map((action) => plain(action, 'noto-tab'))}
         </div>
       )}
-      {steps.length > 0 && (
+      {(older || newer) && (
         <div className="diff-steps" role="group" aria-label="Step">
-          {steps[0] && plain(steps[0], 'icon-button diff-step', arrow(false))}
+          {older && plain(older, 'icon-button diff-step', arrow(false))}
           {position && <span className="diff-position" data-testid="version-diff-position">{position}</span>}
-          {steps[1] && plain(steps[1], 'icon-button diff-step', arrow(true))}
+          {newer && plain(newer, 'icon-button diff-step', arrow(true))}
         </div>
       )}
       {rest.map((action) => plain(action, action.pressed ? 'diff-action is-pressed' : 'diff-action'))}

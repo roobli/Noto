@@ -25,6 +25,7 @@ import { GitRunError, locate, type GitLocationV1, type GitRunner } from './git-m
 import { changeFromXY, vaultPathspec } from './git-status';
 import {
   GIT_COMMIT_BODY_MAX,
+  GIT_COMMIT_SUBJECT_MAX,
   GIT_SCOPE_NEARBY_MAX,
   NOTO_WORKSPACE_VERSION,
   type WorkspaceGitChangeV1,
@@ -49,6 +50,13 @@ const TIMEOUT_MS = 4_000;
 const NEARBY_NEWER = 6;
 const NEARBY_WINDOW = Math.min(GIT_SCOPE_NEARBY_MAX, 30);
 
+/** How long a commit read waits for the count before answering without it; the count is kept for the next step. */
+const COUNT_WAIT_MS = 400;
+
+function briefly<T>(work: Promise<T | null>): Promise<T | null> {
+  return Promise.race([work, new Promise<null>((resolve) => { setTimeout(() => resolve(null), COUNT_WAIT_MS).unref?.(); })]);
+}
+
 interface LogEntry {
   readonly hash: string;
   readonly short: string;
@@ -66,8 +74,10 @@ export function parseLog(output: string): LogEntry[] {
     const fields = record.replace(/^\n+/, '').split('\x1f');
     if (fields.length < 7 || !/^[0-9a-f]{40,64}$/.test(fields[0]!)) continue;
     const [hash, short, author, date, parents, subject] = fields as [string, string, string, string, string, string];
+    // Git puts no limit on a subject or a name; the reply does, so a long one is cut here rather than refused there.
     out.push({
-      hash, short, author, date, subject,
+      hash, short: short.slice(0, 64), author: author.slice(0, 200), date: date.slice(0, 64),
+      subject: subject.slice(0, GIT_COMMIT_SUBJECT_MAX),
       parents: parents.split(' ').filter(Boolean),
       body: fields.slice(6).join('\x1f').replace(/\s+$/, '').slice(0, GIT_COMMIT_BODY_MAX),
     });
@@ -198,7 +208,7 @@ interface Where {
 
 export class GitScopeReader {
   /** Commit counts by repository, folder and HEAD (`total`). */
-  private readonly totals = new Map<string, number>();
+  private readonly totals = new Map<string, Promise<number | null>>();
 
   constructor(
     private readonly runner: () => Promise<GitRunner | null>,
@@ -310,13 +320,15 @@ export class GitScopeReader {
     // as written, which is how the page shows them.
     const at = Math.max(0, Math.floor(back));
     const start = Math.max(0, at - NEARBY_NEWER);
+    // The count walks the whole history, so it runs beside the reads below and is waited on only briefly.
+    const counting = this.total(where, spec);
     const log = await this.git(where, [
       'log', '-z', `--skip=${start}`, `-${NEARBY_WINDOW}`, '--format=%H%x1f%h%x1f%an%x1f%aI%x1f%P%x1f%s%x1f%b', '--', spec,
     ]);
     const entries = parseLog(log);
     const nearby = entries.map((entry, index) => ({ back: start + index, short: entry.short, subject: entry.subject, date: entry.date }));
     const first = entries[at - start];
-    if (!first) return reply('ok', { nearby, total: await this.total(where, spec) });
+    if (!first) return reply('ok', { nearby, total: await briefly(counting) });
     const { hash, short, subject, body, author, date, parents: parentList } = first;
     const parents = parentList.join(' ');
     const parent = parents.split(' ').filter(Boolean)[0] ?? null;
@@ -341,30 +353,29 @@ export class GitScopeReader {
       truncated: files.length >= MAX_FILES,
       more: entries.length > at - start + 1,
       commit: { hash, short, subject, body, author, date, parent, merge: parentList.length > 1 },
-      total: await this.total(where, spec),
+      total: await briefly(counting),
       nearby,
     });
   }
 
   /**
-   * How many commits touched `spec` from HEAD back, kept per HEAD, since a
-   * walk of the whole history is the one slow read here. Null when it could
-   * not be counted in time.
+   * How many commits touched `spec` from HEAD back. One walk per repository,
+   * folder and HEAD, shared by every read that asks while it runs and kept
+   * after; a walk too slow to finish is remembered too, so a big history is
+   * not walked again on every step.
    */
-  private async total(where: Where, spec: string): Promise<number | null> {
-    try {
-      const head = (await this.git(where, ['rev-parse', '--verify', '-q', 'HEAD'])).trim();
-      const key = `${where.toplevel}\0${spec}\0${head}`;
+  private total(where: Where, spec: string): Promise<number | null> {
+    return this.git(where, ['rev-parse', '--verify', '-q', 'HEAD']).then((output) => {
+      const key = `${where.toplevel}\0${spec}\0${output.trim()}`;
       const known = this.totals.get(key);
-      if (known !== undefined) return known;
-      const count = Number.parseInt((await this.git(where, ['rev-list', '--count', 'HEAD', '--', spec])).trim(), 10);
-      if (!Number.isSafeInteger(count)) return null;
+      if (known) return known;
+      const counting = this.git(where, ['rev-list', '--count', 'HEAD', '--', spec])
+        .then((count) => { const value = Number.parseInt(count.trim(), 10); return Number.isSafeInteger(value) ? value : null; })
+        .catch(() => null);
       if (this.totals.size > 64) this.totals.clear();
-      this.totals.set(key, count);
-      return count;
-    } catch {
-      return null;
-    }
+      this.totals.set(key, counting);
+      return counting;
+    }, () => null);
   }
 
   /**

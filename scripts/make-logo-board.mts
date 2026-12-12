@@ -22,6 +22,7 @@ import {
   MARK_WAYS,
   RIBBON,
   RIBBON_SWAY,
+  ribbonBreath,
   ribbonPaths,
   seeds,
   STEP_PATH,
@@ -29,22 +30,23 @@ import {
   type MarkWay,
 } from '../src/shared/brand/mark.ts';
 
+/** Poses of one breath, as many as the window tweens between. */
+const BREATH_FRAMES = 9;
+
 const board = path.resolve(process.argv[2] ?? 'previews/2026-12-11-about-help/logo.html');
 const assets = process.argv[3] ? path.resolve(process.argv[3]) : null;
 
-/** Five poses of one breath: rest, the turn toward the left foot, rest, toward the right, rest. */
-function breath(digits = 1) {
-  const pose = (shift: number) => ribbonPaths({ ...RIBBON, at: RIBBON.at - shift, W: RIBBON.W + Math.abs(shift) * 12 }, digits);
-  return [pose(0), pose(RIBBON_SWAY), pose(0), pose(-RIBBON_SWAY), pose(0)];
-}
 
 /** The two faces, still or breathing, filled by `--front` and `--back`. */
 function ribbon(live: boolean): string {
   const rest = ribbonPaths(RIBBON, 1);
   if (!live) return `<path d="${rest.front}" fill="var(--front)"/><path d="${rest.back}" fill="var(--back)"/>`;
-  const poses = breath();
+  // The window's own breath (`ribbonBreath`), so the board moves as the app does.
+  const poses = ribbonBreath(BREATH_FRAMES);
+  const times = poses.map((_, index) => (index / (poses.length - 1)).toFixed(3)).join(';');
+  const splines = Array.from({ length: poses.length - 1 }, () => '.4 0 .2 1').join(';');
   const animate = (face: 'front' | 'back') =>
-    `<animate attributeName="d" dur="6.5s" repeatCount="indefinite" calcMode="spline" keyTimes="0;.25;.5;.75;1" keySplines=".4 0 .2 1;.4 0 .2 1;.4 0 .2 1;.4 0 .2 1" values="${poses.map((pose) => pose[face]).join(';')}"/>`;
+    `<animate attributeName="d" dur="6.5s" repeatCount="indefinite" calcMode="spline" keyTimes="${times}" keySplines="${splines}" values="${poses.map((pose) => pose[face]).join(';')}"/>`;
   return `<path d="${rest.front}" fill="var(--front)">${animate('front')}</path><path d="${rest.back}" fill="var(--back)">${animate('back')}</path>`;
 }
 
