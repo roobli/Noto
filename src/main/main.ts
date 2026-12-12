@@ -21,6 +21,7 @@ import { FileTruthStoreV1 } from './file-truth/v1/file-truth-store';
 import { registerFileTruthHandlers } from './file-truth/v1/register-file-truth-handlers';
 import { registerIpcHandlers } from './ipc/register-handlers';
 import { createLogger } from './logger';
+import { QUIT_DEADLINE_MS, QuitGuard } from './quit-guard';
 import { CapabilityBroker } from './plugins/capability-broker';
 import { LocalPluginStateStore } from './plugins/local-plugin-state-store';
 import { PluginRegistry, bundledPluginCatalog } from './plugins/plugin-registry';
@@ -233,6 +234,38 @@ let discardConfirmed = false;
 const unsavedPromptEnabled = __NTO_PACKAGE_VARIANT__ !== 'e2e' || process.env.NOTO_UNSAVED_PROMPT === '1';
 const quitHeldForUnsaved = (): boolean => unsavedPromptEnabled && !discardConfirmed && unsavedPaths.length > 0;
 let askingAboutUnsaved = false;
+
+/** A page's scheme only, for the log: its address can name a note. */
+function pageKind(url: string): string {
+  try { return new URL(url).protocol.replace(/:$/, ''); } catch { return 'none'; }
+}
+
+/**
+ * Keeps a quit that has begun from leaving a process behind (`quit-guard.ts`).
+ * Registered here rather than in `run()`, so it also covers a quit that comes
+ * before start-up has finished, as Playwright's close often does.
+ */
+const quitDeadline = Number(process.env.NOTO_E2E_QUIT_DEADLINE_MS);
+const quitGuard = new QuitGuard({
+  deadlineMs: __NTO_PACKAGE_VARIANT__ === 'e2e' && quitDeadline > 0 ? quitDeadline : QUIT_DEADLINE_MS,
+  log: (event, details) => logger.log(event, details),
+  exit: (code) => app.exit(code),
+  openWindows: () => BrowserWindow.getAllWindows().map((window) => ({
+    visible: window.isVisible(),
+    page: window.webContents.isDestroyed() ? 'gone' : pageKind(window.webContents.getURL()),
+  })),
+  onUncaught: (listener) => { process.on('uncaughtException', listener); },
+});
+app.on('before-quit', () => { if (!quitHeldForUnsaved()) quitGuard.begin(); });
+app.on('will-quit', () => quitGuard.reached('will-quit'));
+
+// A test build can be told to break its own quit, so a spec can prove that a
+// quit which throws, or which something keeps holding, still ends.
+if (__NTO_PACKAGE_VARIANT__ === 'e2e') {
+  const fault = process.env.NOTO_E2E_QUIT_FAULT;
+  if (fault === 'throw') app.on('before-quit', () => { throw new Error('QUIT_FAULT: the test build was told to throw'); });
+  if (fault === 'hold') app.on('before-quit', (event) => event.preventDefault());
+}
 
 function holdQuitForUnsaved(): void {
   if (askingAboutUnsaved) return;
@@ -1208,6 +1241,7 @@ async function run(): Promise<void> {
       .then(() => step('settings', 5000, () => settings.drain()))
       .finally(() => {
         rendererLeaseBridge.rendererDisposed();
+        quitGuard.reached('steps-done');
         app.quit();
       });
   });
