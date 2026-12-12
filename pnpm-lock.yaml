@@ -9,11 +9,11 @@ importers:
   .:
     dependencies:
       '@roobli/md':
-        specifier: github:roobli/md#v0.1.25
-        version: https://codeload.github.com/roobli/md/tar.gz/223af4cdf81291ed921e4604b6a99222ce091655(@types/mdast@4.0.4)(micromark-util-types@2.0.2)(micromark@4.0.2(supports-color@8.1.1))(supports-color@8.1.1)
+        specifier: github:roobli/md#v0.1.26
+        version: https://codeload.github.com/roobli/md/tar.gz/6016c34ccf2ebb5ef9cc36c2a9f8ec455c466cdb(@types/mdast@4.0.4)(micromark-util-types@2.0.2)(micromark@4.0.2(supports-color@8.1.1))(supports-color@8.1.1)
       '@roobli/vault':
-        specifier: github:roobli/vault#v0.2.1
-        version: https://codeload.github.com/roobli/vault/tar.gz/7eb7ab1bb9fceaa64e3cf9d2e4fe6543be246c87
+        specifier: github:roobli/vault#v0.2.2
+        version: https://codeload.github.com/roobli/vault/tar.gz/9844ca2b5388b7e689155298763451397fe72333
       electron-updater:
         specifier: 6.8.9
         version: 6.8.9(supports-color@8.1.1)
@@ -675,15 +675,15 @@ packages:
   '@rolldown/pluginutils@1.0.1':
     resolution: {integrity: sha512-2j9bGt5Jh8hj+vPtgzPtl72j0yRxHAyumoo6TNfAjsLB04UtpSvPbPcDcBMxz7n+9CYB0c1GxQFxYRg2jimqGw==}
 
-  '@roobli/md@https://codeload.github.com/roobli/md/tar.gz/223af4cdf81291ed921e4604b6a99222ce091655':
-    resolution: {gitHosted: true, integrity: sha512-R2eKSGuqieP6CtKcO+S/AG/rdNs11csjjnF5Gt9yObtpAaLBKsq1mIA+bsJYTfJsGP6ARm5Falhmf/YI8IHKvw==, tarball: https://codeload.github.com/roobli/md/tar.gz/223af4cdf81291ed921e4604b6a99222ce091655}
-    version: 0.1.25
+  '@roobli/md@https://codeload.github.com/roobli/md/tar.gz/6016c34ccf2ebb5ef9cc36c2a9f8ec455c466cdb':
+    resolution: {gitHosted: true, integrity: sha512-o+HTnNt+mS+k4KtfE+oHx8j7dhd8Yum3OVzWMvLD1G1XtT8lBe3QJtUF6r41xPz60hPIYX03MR7Os0QbGlyEdQ==, tarball: https://codeload.github.com/roobli/md/tar.gz/6016c34ccf2ebb5ef9cc36c2a9f8ec455c466cdb}
+    version: 0.1.26
     engines: {node: '>=22.12.0'}
     hasBin: true
 
-  '@roobli/vault@https://codeload.github.com/roobli/vault/tar.gz/7eb7ab1bb9fceaa64e3cf9d2e4fe6543be246c87':
-    resolution: {gitHosted: true, integrity: sha512-M8ONWboJ8ppfZZ3vl7Uzq0Tfw6fDL7zl60iGi6skjfFvkcC7RCpbD3KzDlG+VMs76bu0tkl8odIxjU0Pcrrosw==, tarball: https://codeload.github.com/roobli/vault/tar.gz/7eb7ab1bb9fceaa64e3cf9d2e4fe6543be246c87}
-    version: 0.2.1
+  '@roobli/vault@https://codeload.github.com/roobli/vault/tar.gz/9844ca2b5388b7e689155298763451397fe72333':
+    resolution: {gitHosted: true, integrity: sha512-3WApYaqcmCOyvYXl2skijORBx1Y4W9PYp56lkt+t/m3r05wNbBl6iJTQwTjp/7lNzb/x4f/SN9tdJuVvflUGYg==, tarball: https://codeload.github.com/roobli/vault/tar.gz/9844ca2b5388b7e689155298763451397fe72333}
+    version: 0.2.2
     engines: {node: '>=22.13.0'}
     hasBin: true
 
@@ -4594,7 +4594,7 @@ snapshots:
 
   '@rolldown/pluginutils@1.0.1': {}
 
-  '@roobli/md@https://codeload.github.com/roobli/md/tar.gz/223af4cdf81291ed921e4604b6a99222ce091655(@types/mdast@4.0.4)(micromark-util-types@2.0.2)(micromark@4.0.2(supports-color@8.1.1))(supports-color@8.1.1)':
+  '@roobli/md@https://codeload.github.com/roobli/md/tar.gz/6016c34ccf2ebb5ef9cc36c2a9f8ec455c466cdb(@types/mdast@4.0.4)(micromark-util-types@2.0.2)(micromark@4.0.2(supports-color@8.1.1))(supports-color@8.1.1)':
     dependencies:
       mdast-util-frontmatter: 2.0.1(supports-color@8.1.1)
       mdast-util-gfm: 3.1.0(supports-color@8.1.1)
@@ -4614,7 +4614,7 @@ snapshots:
       - micromark-util-types
       - supports-color
 
-  '@roobli/vault@https://codeload.github.com/roobli/vault/tar.gz/7eb7ab1bb9fceaa64e3cf9d2e4fe6543be246c87': {}
+  '@roobli/vault@https://codeload.github.com/roobli/vault/tar.gz/9844ca2b5388b7e689155298763451397fe72333': {}
 
   '@sindresorhus/is@4.6.0': {}
 

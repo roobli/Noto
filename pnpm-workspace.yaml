@@ -12,10 +12,10 @@ strictPeerDependencies: false
 
 allowBuilds:
   '@roobli/md': true
-  '@roobli/md@https://codeload.github.com/roobli/md/tar.gz/223af4cdf81291ed921e4604b6a99222ce091655': true
+  '@roobli/md@https://codeload.github.com/roobli/md/tar.gz/6016c34ccf2ebb5ef9cc36c2a9f8ec455c466cdb': true
   # The vault library, pinned to a commit as md is; its prepare script compiles it.
   '@roobli/vault': true
-  '@roobli/vault@https://codeload.github.com/roobli/vault/tar.gz/7eb7ab1bb9fceaa64e3cf9d2e4fe6543be246c87': true
+  '@roobli/vault@https://codeload.github.com/roobli/vault/tar.gz/9844ca2b5388b7e689155298763451397fe72333': true
   '@parcel/watcher': true
   electron: true
   esbuild: true
