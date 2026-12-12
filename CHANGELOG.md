@@ -9,6 +9,24 @@ How releases are made, and what each channel receives, is in
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-12
+
+Noto has a new icon, the turning ribbon: the n of Noto drawn as one ribbon
+that turns over at the top, in ink and ember, with three other colourways in
+Settings → Appearance. Help now holds an About sheet, What's New, Keyboard
+Shortcuts and the website, and Noto looks for updates on its own and says
+what it found (a new install checks at launch and once a day; an existing
+one keeps its setting). The guide in `?` is drawn by hand and plays each
+shortcut on live keys, and any menu shortcut can be moved, cleared or
+swapped there or in Settings. Changes compares at four scopes, everything
+uncommitted, staged, unstaged, and each commit, which you step through on a
+card that shows the message as it was written; a folder the tree is focused
+on is followed by Changes, Search and Quick Open. Notes written the GitHub
+way (`<details>`, centred blocks, `<picture>` for light and dark) read as
+they do there, tables take Typora's keys, and a note deleted on disk can be
+restored, saved elsewhere or let go. Reading git status no longer runs a
+program that a folder's own git config names.
+
 ### Added
 
 - **About Noto, in the window.** One sheet on every platform, in place of the
@@ -1394,7 +1412,8 @@ The first release with downloadable builds for macOS, Windows and Linux.
   to link a note.
 - An optional loopback-only remote control for scripts on the same machine.
 
-[Unreleased]: https://github.com/roobli/Noto/compare/v0.1.2...main
+[Unreleased]: https://github.com/roobli/Noto/compare/v0.2.0...main
+[0.2.0]: https://github.com/roobli/Noto/compare/v0.1.2...v0.2.0
 [0.1.2]: https://github.com/roobli/Noto/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/roobli/Noto/compare/v0.1.0...v0.1.1
 [0.0.3]: https://github.com/roobli/Noto/compare/v0.0.1...v0.0.3
