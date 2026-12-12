@@ -71,18 +71,19 @@ test.describe("Typora's keys at the edges of a block", () => {
     }
   });
 
-  test('Enter in a table goes down the column and makes a row at the bottom', async ({}, info) => {
+  test('Enter in a table goes down the column and, from the last row, leaves it', async ({}, info) => {
     const { app, page } = await launch(info.title.slice(0, 12).replace(/\W+/g, '-'));
     try {
       await caretIn(page, editor(page).locator('th').filter({ hasText: 'b' }), 'b');
       await page.keyboard.press('Enter');
       expect(await caretCell(page)).toBe('2');
       await expect(editor(page).locator('tr')).toHaveCount(2);
+      // As in Typora, the last row's Enter goes on to the line after the table
+      // and adds no row; Command-Enter is the key that adds one.
       await page.keyboard.press('Enter');
-      await expect(editor(page).locator('tr')).toHaveCount(3);
       await page.keyboard.type('new');
-      await expect(editor(page).locator('tr').last().locator('td').nth(1)).toHaveText('new');
-      await expect(editor(page).locator('tr').last().locator('td').nth(0)).toHaveText('');
+      await expect(editor(page).locator('tr')).toHaveCount(2);
+      await expect(editor(page).locator('p').filter({ hasText: 'Tail' })).toHaveText('newTail');
     } finally {
       await app.close();
     }
