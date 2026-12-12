@@ -18,6 +18,7 @@
  * commits or writes.
  */
 
+import { localDriverOverrides } from './git-local-drivers';
 import { readFile, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { GitRunError, locate, type GitLocationV1, type GitRunner } from './git-marks';
@@ -191,8 +192,10 @@ export class GitScopeReader {
     return path.join(where.realRoot, ...relative.split('/'));
   }
 
-  private git(where: Where, args: readonly string[]): Promise<string> {
-    return where.run([...PLUMBING, ...args], where.realRoot, TIMEOUT_MS);
+  private async git(where: Where, args: readonly string[]): Promise<string> {
+    // Status and diffs here would run a filter or textconv the repository's own config names; those are off.
+    const overrides = await localDriverOverrides(where.run, where.realRoot, TIMEOUT_MS);
+    return where.run([...PLUMBING, ...overrides, ...args], where.realRoot, TIMEOUT_MS);
   }
 
   private async hasHead(where: Where): Promise<boolean> {
