@@ -2,7 +2,7 @@
 
 Generated from the installed dependency tree. Do not edit by hand.
 
-- Lockfile SHA-256: `85727683824243d6a3326af4b7af8add8afeeed9a40fa83ecc04585d52ca9b63`
+- Lockfile SHA-256: `983355c2d175105e2299df2c5a44b89216cdf744bae73847f31fcf14630bf1cf`
 - Unique resolved packages: 845
 - Packages with copied license or notice text: 809
 - Packages without a root license or notice file: 36
@@ -93,8 +93,8 @@ Generated from the installed dependency tree. Do not edit by hand.
 | `@playwright/test@1.62.1` | Apache-2.0 | LICENSE, NOTICE | git+https://github.com/microsoft/playwright.git |
 | `@rolldown/binding-darwin-arm64@1.2.6` | MIT | none found | git+https://github.com/rolldown/rolldown.git |
 | `@rolldown/pluginutils@1.0.1` | MIT | LICENSE | git+https://github.com/rolldown/plugins.git |
-| `@roobli/md@0.1.25` | AGPL-3.0-only | LICENSE | git+https://github.com/roobli/md.git |
-| `@roobli/vault@0.2.1` | AGPL-3.0-only | LICENSE | git+https://github.com/roobli/vault.git |
+| `@roobli/md@0.1.26` | AGPL-3.0-only | LICENSE | git+https://github.com/roobli/md.git |
+| `@roobli/vault@0.2.2` | AGPL-3.0-only | LICENSE | git+https://github.com/roobli/vault.git |
 | `@sindresorhus/is@4.6.0` | MIT | license | sindresorhus/is |
 | `@standard-schema/spec@1.1.0` | MIT | LICENSE | https://github.com/standard-schema/standard-schema |
 | `@szmarczak/http-timer@4.0.6` | MIT | LICENSE | git+https://github.com/szmarczak/http-timer.git |
@@ -4525,7 +4525,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### @roobli/md@0.1.25
+### @roobli/md@0.1.26
 
 #### LICENSE
 
@@ -5193,7 +5193,7 @@ For more information on this, and how to apply and follow the GNU AGPL, see
 <https://www.gnu.org/licenses/>.
 ```
 
-### @roobli/vault@0.2.1
+### @roobli/vault@0.2.2
 
 #### LICENSE
 

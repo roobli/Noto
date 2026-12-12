@@ -2,7 +2,7 @@
   "name": "noto",
   "productName": "Noto",
   "desktopName": "noto.desktop",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "license": "AGPL-3.0-only",
   "private": true,
   "description": "Noto, a Markdown editor that keeps your file byte for byte",
@@ -40,8 +40,8 @@
     "installer-art": "electron scripts/make-installer-art.cjs"
   },
   "dependencies": {
-    "@roobli/md": "github:roobli/md#v0.1.25",
-    "@roobli/vault": "github:roobli/vault#v0.2.1",
+    "@roobli/md": "github:roobli/md#v0.1.26",
+    "@roobli/vault": "github:roobli/vault#v0.2.2",
     "electron-updater": "6.8.9",
     "mdast-util-from-markdown": "^2.0.3",
     "mdast-util-frontmatter": "^2.0.1",
