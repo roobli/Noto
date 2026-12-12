@@ -1,5 +1,5 @@
 {
-  "lockfileSha256": "85727683824243d6a3326af4b7af8add8afeeed9a40fa83ecc04585d52ca9b63",
+  "lockfileSha256": "983355c2d175105e2299df2c5a44b89216cdf744bae73847f31fcf14630bf1cf",
   "packages": [
     {
       "name": "@antfu/install-pkg",
@@ -754,7 +754,7 @@
     },
     {
       "name": "@roobli/md",
-      "version": "0.1.25",
+      "version": "0.1.26",
       "license": "AGPL-3.0-only",
       "repository": "git+https://github.com/roobli/md.git",
       "noticeFiles": [
@@ -763,7 +763,7 @@
     },
     {
       "name": "@roobli/vault",
-      "version": "0.2.1",
+      "version": "0.2.2",
       "license": "AGPL-3.0-only",
       "repository": "git+https://github.com/roobli/vault.git",
       "noticeFiles": [
