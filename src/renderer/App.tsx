@@ -3071,6 +3071,7 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
       case 'table-column-before': case 'table-column-after':
       case 'table-row-delete': case 'table-column-delete': case 'table-delete':
       case 'move-up': case 'move-down':
+      case 'table-row-up': case 'table-row-down':
       case 'move-column-left': case 'move-column-right':
       case 'task-toggle': case 'task-complete': case 'task-incomplete': case 'sort-tasks':
       case 'insert-link': case 'clear-format':

@@ -11,7 +11,8 @@
 
 import { wikiCandidates, type WikiCandidate } from './wiki-target';
 
-const WIKI = /\[\[([^\]|#]+)(?:\|([^\]]*))?\]\]/g;
+// The label's pipe may be escaped, as a table cell writes it.
+const WIKI = /\[\[([^\]|#]+?)(?:\\?\|([^\]]*))?\]\]/g;
 const INDEX_START = /<!--\s*note-assistant:index:start\s*-->/;
 const INDEX_END = /<!--\s*note-assistant:index:end\s*-->/;
 

@@ -100,9 +100,9 @@ test.describe('moving what the caret is in', () => {
     const { app, page } = await launch('column');
     try {
       await placeCaret(page, page.locator('.ProseMirror th', { hasText: 'head b' }));
-      // The same key everywhere: the old chord was Command with Control,
-      // which off macOS is Control with Control and cannot be pressed.
-      await page.keyboard.press('Alt+Shift+ArrowLeft');
+      // Typora's Control-Command on a Mac. Off macOS that is Control with
+      // Control, which cannot be pressed, so a column moves on Alt-Shift.
+      await page.keyboard.press(process.platform === 'darwin' ? 'Control+Meta+ArrowLeft' : 'Alt+Shift+ArrowLeft');
       await expect(page.locator('.ProseMirror th').first()).toHaveText('head b');
       await expect(page.locator('.ProseMirror tr').nth(1).locator('td').first()).toHaveText('two');
     } finally {

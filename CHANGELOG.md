@@ -9,7 +9,40 @@ How releases are made, and what each channel receives, is in
 
 ## [Unreleased]
 
+### Changed
+
+- **Tables take Typora's keys.** Enter goes down the column with the cell's
+  words selected, as Tab goes across, and from the last row it leaves the
+  table for the block below, or a new line when the table ends the note;
+  it no longer adds a row. Command-Enter adds an empty row under the
+  caret's and goes to its first cell (elsewhere it is still a line break).
+  Delete Row (Shift-Command-Backspace) lands at the start of the row that
+  took its place, or the row above, and deleting the header makes the next
+  row the header. Down from the last row of a table that ends the note
+  makes a line below it, and Up from the header of one that starts the
+  note a line above. Backspace at the start of the line after a table
+  joins it to the last cell instead of selecting the whole table. On a
+  Mac a row moves on Control-Command-Up and Down and a column on
+  Control-Command-Left and Right, with Move Row items in the Table menu,
+  so Option-Shift and an arrow select by word in a cell again.
+- **Changes and the tree mark every file the tree shows.** A new or edited
+  `.html`, code file or picture now carries its git mark and is listed in
+  Changes, not only notes.
+
 ### Fixed
+
+- **A wiki link with a label stays in its table cell.** `[[target|label]]`
+  split the cell at its pipe, so the row grew a column. It now reads as one
+  cell, as `[[target\|label]]` always did, and an edited table writes the
+  escaped form, which GitHub, Typora and Obsidian also keep in one cell.
+  The escaped form is now the same link as the bare one: its target lost
+  the backslash, so the link opens.
+- **Ranges written with tildes stay ranges.** `M-1~M-6、D-1~D-5` drew
+  `M-6、D-1` as a subscript; a tilde or caret no longer pairs across
+  Chinese punctuation.
+- **Shift-Command-Backspace in a table cell no longer empties it.** With
+  the caret where there was nothing to clear, the browser took the chord as
+  delete to the start of the line.
 
 - **Escape closes Quick Open wherever the keys are.** Opened as a note was
   still finishing opening, Quick Open could lose the keys to that note;

@@ -92,31 +92,29 @@ describe('the up and down arrows move by column, not by the cell\'s number', () 
     expect(moved).not.toBeNull();
   });
 
-  it('at the table\'s top or bottom row there is nothing to move to, and nothing is made', () => {
-    // This note is only the table, so the edge command spends the key there.
-    const editor = open(grid);
-    const before = JSON.stringify(editor.getView()!.state.doc.toJSON());
-    caret(editor, positionAt(editor, 'a', false));
-    pressKey(editor, 'ArrowUp');
-    caret(editor, positionAt(editor, 'four', true));
-    pressKey(editor, 'ArrowDown');
-    expect(JSON.stringify(editor.getView()!.state.doc.toJSON())).toBe(before);
-    expect(cellCount(editor)).toBe(6);
-  });
-
-  it('at the note\'s edge the key is spent where the table is, and no line grows past it', () => {
+  it('at the note\'s edge Down makes the line below the table, as Typora\'s does, and no cell', () => {
+    // This note is only the table: from its bottom row there is nowhere to go.
     const editor = open('| a | b |\n| --- | --- |\n| one | two |\n');
-    const before = JSON.stringify(editor.getView()!.state.doc.toJSON());
+    const source = editor.getMarkdown();
     caret(editor, positionAt(editor, 'two', true));
     expect(pressKey(editor, 'ArrowDown')).toBe(true);
-    pressKey(editor, 'ArrowRight');
-    expect(JSON.stringify(editor.getView()!.state.doc.toJSON())).toBe(before);
+    const view = editor.getView()!;
+    expect(view.state.doc.childCount).toBe(2);
+    expect(view.state.doc.lastChild!.type.name).toBe('paragraph');
+    expect(view.state.selection.$from.parent).toBe(view.state.doc.lastChild);
     expect(cellCount(editor)).toBe(4);
+    // An empty last line is not written, so going there changes no byte.
+    expect(editor.getMarkdown()).toBe(source);
+  });
 
+  it('at the note\'s top Up makes the line above the table', () => {
+    const editor = open(grid);
     caret(editor, positionAt(editor, 'a', false));
     expect(pressKey(editor, 'ArrowUp')).toBe(true);
-    pressKey(editor, 'ArrowLeft');
-    expect(JSON.stringify(editor.getView()!.state.doc.toJSON())).toBe(before);
+    const view = editor.getView()!;
+    expect(view.state.doc.firstChild!.type.name).toBe('paragraph');
+    expect(view.state.selection.$from.parent).toBe(view.state.doc.firstChild);
+    expect(cellCount(editor)).toBe(6);
   });
 
   it('a click at a cell\'s inner edge does not make a gap cursor there', () => {

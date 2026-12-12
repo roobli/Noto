@@ -82,7 +82,8 @@ export interface RelatedBlock {
   readonly items: readonly RelatedItem[];
 }
 
-const WIKI = /\[\[([^\]|]+)(?:\|([^\]]*))?\]\]/;
+// The label's pipe may be escaped, as a table cell writes it.
+const WIKI = /\[\[([^\]|]+?)(?:\\?\|([^\]]*))?\]\]/;
 
 /** A marker block: raw HTML holding exactly one of the comments. */
 function markerOf(node: ProseNode): { kind: 'start' | 'end'; family: AssistantFamily } | null {

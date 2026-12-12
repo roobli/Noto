@@ -124,6 +124,14 @@ export function buildMenuTemplate(options: MenuTemplateOptions): MenuItemConstru
     ...(accelerator === undefined ? {} : { accelerator }),
     click: () => sendCommand(value),
   });
+  // A chord the editor answers itself, because it means something else
+  // outside a table: the menu names it without claiming it, or the menu,
+  // which hears a key before the page, would take it everywhere.
+  const named = (
+    label: string,
+    accelerator: string,
+    value: WorkspaceMenuCommandV1,
+  ): MenuItemConstructorOptions => ({ ...command(label, accelerator, value), registerAccelerator: false });
 
   const fileMenu: MenuItemConstructorOptions = {
     label: '&File',
@@ -319,7 +327,8 @@ export function buildMenuTemplate(options: MenuTemplateOptions): MenuItemConstru
           command('Insert Table', 'CmdOrCtrl+Alt+T', 'table-insert'),
           { type: 'separator' },
           command('Add Row Above', undefined, 'table-row-above'),
-          command('Add Row Below', undefined, 'table-row-below'),
+          // Typora's Command-Enter, which is a line break outside a table.
+          named('Add Row Below', 'CmdOrCtrl+Enter', 'table-row-below'),
           command('Add Column Before', undefined, 'table-column-before'),
           command('Add Column After', undefined, 'table-column-after'),
           { type: 'separator' },
@@ -328,8 +337,12 @@ export function buildMenuTemplate(options: MenuTemplateOptions): MenuItemConstru
           command('Align Column Right', undefined, 'table-align-right'),
           command('Unalign Column', undefined, 'table-align-none'),
           { type: 'separator' },
-          command('Move Column Left', 'Alt+Shift+Left', 'move-column-left'),
-          command('Move Column Right', 'Alt+Shift+Right', 'move-column-right'),
+          // Typora's Control-Command and an arrow on macOS. Off macOS a row
+          // moves on Move Up and Move Down's keys, Alt and an arrow.
+          command('Move Row Up', mac ? 'Ctrl+Cmd+Up' : undefined, 'table-row-up'),
+          command('Move Row Down', mac ? 'Ctrl+Cmd+Down' : undefined, 'table-row-down'),
+          command('Move Column Left', mac ? 'Ctrl+Cmd+Left' : 'Alt+Shift+Left', 'move-column-left'),
+          command('Move Column Right', mac ? 'Ctrl+Cmd+Right' : 'Alt+Shift+Right', 'move-column-right'),
           { type: 'separator' },
           command('Delete Row', 'CmdOrCtrl+Shift+Backspace', 'table-row-delete'),
           command('Delete Column', undefined, 'table-column-delete'),

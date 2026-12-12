@@ -9,9 +9,10 @@
  * makes a heading disappear into the paragraph above it when the writer only
  * meant to demote it.
  *
- * In a table, Enter goes down a column rather than splitting a cell, and at
- * the bottom it makes a row, which is how a table is filled in from the
- * keyboard. And two typed lines that spell a table's header and its rule
+ * In a table, Enter goes down a column rather than splitting a cell, and
+ * from the bottom row it leaves the table, as Typora's does; Command-Enter
+ * makes a row, Delete Row lands where Typora's does, and Backspace after a
+ * table joins the line into its last cell. And two typed lines that spell a table's header and its rule
  * become the table when Enter is pressed after the rule, which is what a hand
  * that writes markdown by habit expects to happen.
  *
@@ -21,10 +22,11 @@
  * with whole rows or whole columns selected, Delete and Backspace take them out.
  */
 
-import { TextSelection, type Command } from 'prosemirror-state';
+import { Selection, TextSelection, type Command, type EditorState, type Transaction } from 'prosemirror-state';
 import type { Node as ProseNode } from 'prosemirror-model';
-import { CellSelection, TableMap, cellAround, deleteColumn, deleteRow, isInTable, selectionCell } from 'prosemirror-tables';
+import { CellSelection, TableMap, cellAround, deleteColumn, isInTable, selectedRect, selectionCell } from 'prosemirror-tables';
 import { notoSchema } from '../../../shared/markdown/v3/pm/schema';
+import { splitTableRow } from '../../../shared/markdown/v3/table-row';
 
 const { nodes } = notoSchema;
 
@@ -55,53 +57,159 @@ export const unwrapAtStart: Command = (state, dispatch) => {
   return false;
 };
 
-/**
- * Enter in a cell moves to the same column of the row below, making the row
- * when there is none. The new row's cells take the alignment of the column.
- */
-export const enterInTable: Command = (state, dispatch) => {
-  if (!isInTable(state)) return false;
+/** Where the selection's cell sits in its table. */
+interface CellPlace {
+  readonly table: ProseNode;
+  /** Before the table node; its rows start one further in. */
+  readonly tablePos: number;
+  readonly map: TableMap;
+  readonly row: number;
+  readonly column: number;
+}
+
+function cellPlace(state: EditorState): CellPlace | null {
+  if (!isInTable(state)) return null;
   const $cell = selectionCell(state);
   const table = $cell.node(-1);
-  const start = $cell.start(-1);
   const map = TableMap.get(table);
-  const index = map.map.indexOf($cell.pos - start);
-  if (index < 0) return false;
-  const row = Math.floor(index / map.width);
-  const column = index % map.width;
-  if (!dispatch) return true;
+  const { left, top } = map.findCell($cell.pos - $cell.start(-1));
+  return { table, tablePos: $cell.before(-1), map, row: top, column: left };
+}
 
+/** Where row `index` of the table at `tablePos` starts, in `doc`. */
+function rowStart(doc: ProseNode, tablePos: number, index: number): number {
+  const table = doc.nodeAt(tablePos)!;
+  let at = tablePos + 1;
+  for (let row = 0; row < index; row += 1) at += table.child(row).nodeSize;
+  return at;
+}
+
+/**
+ * The caret out of the table and into what is below it: the start of the
+ * next block, or a new line when the table is the last thing in the note
+ * (or in its quote or list item). An empty line at the end of a note is not
+ * written when it is saved, so stepping there and back changes nothing.
+ */
+function leaveBelow(state: EditorState, place: CellPlace): Transaction {
   const tr = state.tr;
-  let cellPos: number;
-  if (row + 1 < map.height) {
-    cellPos = start + map.map[(row + 1) * map.width + column];
-  } else {
-    const cells: ProseNode[] = [];
-    for (let at = 0; at < map.width; at += 1) {
-      const above = table.nodeAt(map.map[row * map.width + at]);
-      cells.push(nodes.table_cell.create({ align: above?.attrs.align ?? null }));
-    }
-    const end = $cell.end(-1);
-    tr.insert(end, nodes.table_row.create(null, cells));
-    cellPos = end + 1;
-    for (let at = 0; at < column; at += 1) cellPos += cells[at].nodeSize;
+  const after = place.tablePos + place.table.nodeSize;
+  const $after = tr.doc.resolve(after);
+  const next = $after.nodeAfter ? Selection.findFrom($after, 1) : null;
+  if (next) return tr.setSelection(next).scrollIntoView();
+  tr.insert(after, nodes.paragraph.create());
+  return tr.setSelection(TextSelection.create(tr.doc, after + 1)).scrollIntoView();
+}
+
+/**
+ * Enter in a cell, Typora's way: down the column to the cell below, with its
+ * words selected so typing replaces them, as Tab does across a row. On the
+ * last row Enter leaves the table for whatever follows it. It used to make
+ * a row there, so Enter could never take the caret out of a table; a row
+ * below is Command-Enter's, or Tab's from the last cell.
+ */
+export const enterInTable: Command = (state, dispatch) => {
+  const place = cellPlace(state);
+  if (!place) return false;
+  if (!dispatch) return true;
+  if (place.row + 1 >= place.map.height) {
+    dispatch(leaveBelow(state, place));
+    return true;
   }
-  tr.setSelection(TextSelection.near(tr.doc.resolve(cellPos + 1)));
-  dispatch(tr.scrollIntoView());
+  const tablePos = place.tablePos;
+  const cellPos = tablePos + 1 + place.map.map[(place.row + 1) * place.map.width + place.column]!;
+  dispatch(selectCellText(state.tr, cellPos).scrollIntoView());
   return true;
 };
 
-/** A pipe that is not escaped ends a cell. */
-const CELL_SPLIT = /(?<!\\)\|/;
+/** The words of the cell at `cellPos`, selected; the caret in it when it is empty. */
+function selectCellText(tr: Transaction, cellPos: number): Transaction {
+  const cell = tr.doc.nodeAt(cellPos)!;
+  return tr.setSelection(TextSelection.create(tr.doc, cellPos + 1, cellPos + cell.nodeSize - 1));
+}
+
+/**
+ * An empty row under the caret's, with the caret in its first cell: Typora's
+ * Command-Enter, and Tab's from the last cell. The cells take their column's
+ * alignment, which in markdown belongs to the column and not the cell.
+ */
+export const addRowBelowHere: Command = (state, dispatch) => {
+  const place = cellPlace(state);
+  if (!place) return false;
+  if (dispatch) {
+    const header = place.table.child(0);
+    const cells: ProseNode[] = [];
+    for (let column = 0; column < place.map.width; column += 1) {
+      const above = column < header.childCount ? header.child(column) : null;
+      cells.push(nodes.table_cell.create({ align: above?.attrs.align ?? null }));
+    }
+    const at = rowStart(state.doc, place.tablePos, place.row + 1);
+    const tr = state.tr.insert(at, nodes.table_row.create(null, cells));
+    dispatch(tr.setSelection(TextSelection.create(tr.doc, at + 2)).scrollIntoView());
+  }
+  return true;
+};
+
+/**
+ * Delete Row, Typora's way. The caret goes to the start of the row that took
+ * the deleted one's place, or of the row above when it was the last. The
+ * header can go too: the first row under it becomes the header, since a
+ * markdown table always has one. All the rows at once is the whole table,
+ * which is Delete Table's to do.
+ */
+export const deleteRowHere: Command = (state, dispatch) => {
+  if (!isInTable(state)) return false;
+  const rect = selectedRect(state);
+  const { top, bottom, map, tableStart } = rect;
+  if (top === 0 && bottom === map.height) return false;
+  if (dispatch) {
+    const tablePos = tableStart - 1;
+    const tr = state.tr.delete(rowStart(state.doc, tablePos, top), rowStart(state.doc, tablePos, bottom));
+    const table = tr.doc.nodeAt(tablePos)!;
+    if (top === 0) {
+      let at = tablePos + 2;
+      table.child(0).forEach((cell) => {
+        if (cell.type !== nodes.table_header) tr.setNodeMarkup(at, nodes.table_header, cell.attrs);
+        at += cell.nodeSize;
+      });
+    }
+    const landing = top < table.childCount ? top : top - 1;
+    tr.setSelection(TextSelection.create(tr.doc, rowStart(tr.doc, tablePos, landing) + 2));
+    dispatch(tr.scrollIntoView());
+  }
+  return true;
+};
+
+/**
+ * Backspace at the start of the paragraph after a table joins it to the
+ * table's last cell, as Typora does: an empty line goes, and words move up
+ * into the cell. ProseMirror's own Backspace selected the whole table there,
+ * and the next press deleted it.
+ */
+export const joinIntoTableAbove: Command = (state, dispatch) => {
+  const { $from, empty } = state.selection;
+  if (!empty || $from.parentOffset !== 0 || $from.parent.type !== nodes.paragraph || $from.depth < 1) return false;
+  const index = $from.index(-1);
+  const before = index > 0 ? $from.node(-1).child(index - 1) : null;
+  if (before?.type !== nodes.table) return false;
+  if (dispatch) {
+    const paragraph = $from.parent;
+    // The table ends where the paragraph starts; its last cell's words end
+    // inside the cell, the row and the table.
+    const cellEnd = $from.before() - 3;
+    const tr = state.tr.delete($from.before(), $from.after());
+    if (paragraph.content.size > 0) tr.insert(cellEnd, paragraph.content);
+    dispatch(tr.setSelection(TextSelection.create(tr.doc, cellEnd)).scrollIntoView());
+  }
+  return true;
+};
+
 const RULE_CELL = /^:?-+:?$/;
 
 /** The cells of a typed row, or null when the line is not one. */
 function cellsOf(line: string): string[] | null {
   const trimmed = line.trim();
   if (!trimmed.includes('|')) return null;
-  let inner = trimmed.startsWith('|') ? trimmed.slice(1) : trimmed;
-  if (inner.endsWith('|') && !inner.endsWith('\\|')) inner = inner.slice(0, -1);
-  return inner.split(CELL_SPLIT).map((cell) => cell.trim());
+  return splitTableRow(trimmed);
 }
 
 function alignOf(rule: string): 'left' | 'center' | 'right' | null {
@@ -162,10 +270,9 @@ export const tableFromRows: Command = (state, dispatch) => {
  * code block keeps its Enters, and a note that starts with a quote had no
  * line above it at all, so the only way was the source.
  *
- * A table is the exception: its arrows move within it, and no line is made
- * past it. The table's own arrow handler takes the caret into a block beyond
- * the table when there is one; at the edge of the note there is none, so the
- * key stops there instead of growing a cell the reader never asked for.
+ * A table counts from its last row (or its first): Down from the bottom row
+ * of a table that ends the note makes the line below it, as Typora does.
+ * Inside a note the browser's own caret steps into the block beyond.
  *
  * Only from the last line (or the first), so Down inside a long last item
  * still moves down through it first. The new line is empty, and an empty last
@@ -203,9 +310,6 @@ export function exitAtEdge(direction: 1 | -1): Command {
     }
     // From the last visual line of a wrapped paragraph, not from the middle of it.
     if (view && !view.endOfTextblock(direction === 1 ? 'down' : 'up')) return false;
-    // At the edge of a note a table has no block beyond it: the arrows move
-    // within the table, so the key is spent here and nothing is made.
-    if (table) return true;
     if (dispatch) {
       const at = direction === 1 ? doc.content.size : 0;
       const tr = state.tr.insert(at, nodes.paragraph.create());
@@ -268,7 +372,7 @@ export const deleteSelectedRowsOrColumns: Command = (state, dispatch) => {
   if (!(selection instanceof CellSelection)) return false;
   const rows = selection.isRowSelection();
   const columns = selection.isColSelection();
-  if (rows && !columns) return deleteRow(state, dispatch);
+  if (rows && !columns) return deleteRowHere(state, dispatch);
   if (columns && !rows) return deleteColumn(state, dispatch);
   return false;
 };

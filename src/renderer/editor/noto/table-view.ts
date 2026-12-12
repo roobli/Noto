@@ -23,7 +23,8 @@
  * down.
  */
 
-import { addColumnAfter, addRowAfter, deleteTable } from 'prosemirror-tables';
+import { addColumnAfter, deleteTable } from 'prosemirror-tables';
+import { addRowBelowHere } from './block-edges';
 import type { Command } from 'prosemirror-state';
 import { alignColumn } from './keymap';
 import { Fragment, type Node as ProseNode } from 'prosemirror-model';
@@ -91,7 +92,7 @@ const TOOLS: readonly Tool[] = [
     icon: ICON('<path d="M2 4h12M4 8h8M2 12h12"/>') },
   { name: 'align-right', title: 'Align column right', run: alignColumn('right'),
     icon: ICON('<path d="M2 4h12M6 8h8M2 12h12"/>') },
-  { name: 'row', title: 'Add a row below', run: addRowAfter,
+  { name: 'row', title: 'Add a row below', run: addRowBelowHere,
     icon: ICON('<rect x="2" y="3" width="12" height="5" rx="1"/><path d="M8 10v4M6 12h4"/>') },
   { name: 'column', title: 'Add a column after', run: addColumnAfter,
     icon: ICON('<rect x="2" y="2" width="5" height="12" rx="1"/><path d="M11 6v4M9 8h4"/>') },

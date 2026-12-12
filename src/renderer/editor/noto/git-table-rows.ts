@@ -15,6 +15,8 @@
  * as the padding between pipes.
  */
 
+import { splitTableRow } from '../../../shared/markdown/v3/table-row';
+
 export type TableRowChange = 'same' | 'modified' | 'added';
 
 export interface TableRowChanges {
@@ -28,10 +30,7 @@ export interface TableRowChanges {
 const MAX_PAIRS = 250_000;
 
 function cells(line: string): string[] {
-  let text = line.trim();
-  if (text.startsWith('|')) text = text.slice(1);
-  if (text.endsWith('|') && !text.endsWith('\\|')) text = text.slice(0, -1);
-  return text.split(/(?<!\\)\|/).map((cell) => cell.trim().replace(/\s+/g, ' '));
+  return splitTableRow(line).map((cell) => cell.replace(/\s+/g, ' '));
 }
 
 function rowsOf(markdown: string): { rows: string[][]; rule: string } | null {

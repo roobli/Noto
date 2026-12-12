@@ -197,27 +197,25 @@ test.describe('the edges of a table', () => {
   const endOfLine = process.platform === 'darwin' ? 'Meta+ArrowRight' : 'End';
   const startOfLine = process.platform === 'darwin' ? 'Meta+ArrowLeft' : 'Home';
 
-  test('the arrows move within a table at the edge of the note, and make nothing past it', async () => {
+  test('Down past a table that ends the note makes a line below it, and Up past one that starts it a line above', async () => {
     const { app, page, file } = await openNote('| a | b |\n| --- | --- |\n| one | two |\n');
     try {
-      // Down from the end of the last cell used to make an empty line under the table.
+      // As Typora does: without it the keyboard had no way below the table.
       await page.locator('.noto-table-frame td', { hasText: 'two' }).click();
       await page.keyboard.press(endOfLine);
       await page.keyboard.press('ArrowDown');
-      await expect(page.locator('.ProseMirror > p')).toHaveCount(0);
-      await page.keyboard.type('!');
+      await expect(page.locator('.ProseMirror > p')).toHaveCount(1);
+      await page.keyboard.type('below');
       await save(app);
-      await expect.poll(() => readFileSync(file, 'utf8')).toBe('| a | b |\n| --- | --- |\n| one | two! |\n');
+      await expect.poll(() => readFileSync(file, 'utf8')).toBe('| a | b |\n| --- | --- |\n| one | two |\n\nbelow\n');
 
-      // Up from the start of the first cell stays in the table too. The first
-      // row is a header row, whose cells the table draws as th, not td.
+      // The first row is a header row, whose cells the table draws as th, not td.
       await page.locator('.noto-table-frame th', { hasText: 'a' }).click();
       await page.keyboard.press(startOfLine);
       await page.keyboard.press('ArrowUp');
-      await expect(page.locator('.ProseMirror > p')).toHaveCount(0);
-      await page.keyboard.type('!');
+      await page.keyboard.type('above');
       await save(app);
-      await expect.poll(() => readFileSync(file, 'utf8')).toBe('| !a | b |\n| --- | --- |\n| one | two! |\n');
+      await expect.poll(() => readFileSync(file, 'utf8')).toBe('above\n\n| a | b |\n| --- | --- |\n| one | two |\n\nbelow\n');
     } finally {
       await app.close();
     }

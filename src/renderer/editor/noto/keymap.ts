@@ -25,10 +25,8 @@ import { redo, undo } from 'prosemirror-history';
 import {
   addColumnAfter,
   addColumnBefore,
-  addRowAfter,
   addRowBefore,
   deleteColumn,
-  deleteRow,
   deleteTable,
   goToNextCell,
   selectionCell,
@@ -37,9 +35,12 @@ import {
 } from 'prosemirror-tables';
 import { findWrapping } from 'prosemirror-transform';
 import type { Node as ProseNode, ResolvedPos } from 'prosemirror-model';
-import { moveBlock, moveColumn } from './move-block';
+import { moveBlock, moveColumn, moveRow } from './move-block';
 import { indentInCodeBlock } from './code-indent';
-import { deleteSelectedRowsOrColumns, enterInTable, exitAtEdge, moveCellVertically, tableFromRows, unwrapAtStart } from './block-edges';
+import {
+  addRowBelowHere, deleteRowHere, deleteSelectedRowsOrColumns, enterInTable, exitAtEdge, joinIntoTableAbove,
+  moveCellVertically, tableFromRows, unwrapAtStart,
+} from './block-edges';
 import { openLinkEditor } from './link-plugin';
 import { fenceOnEnter, frontmatterOnEnter, undoSubstitution } from './input-rules';
 import { leaveMathBlock } from './math-view';
@@ -186,10 +187,8 @@ export const toggleTaskList: Command = (state, dispatch) => {
  */
 export const nextCellOrRow: Command = (state, dispatch, view) => {
   if (goToNextCell(1)(state, dispatch, view)) return true;
-  if (!isInTable(state)) return false;
-  return addRowAfter(state, dispatch)
-    // The caret follows into the row that was just made.
-    && goToNextCell(1)(view?.state ?? state, dispatch, view);
+  // The caret follows into the row that was just made.
+  return addRowBelowHere(state, dispatch, view);
 };
 
 /** Typora's Select Word: the word around the caret, by letters and digits. */
@@ -592,10 +591,10 @@ export const EDITOR_COMMANDS: Readonly<Record<string, Command>> = {
   'table-prettify': prettifyTable,
   'table-copy': copyTable,
   'table-row-above': addRowBefore,
-  'table-row-below': addRowAfter,
+  'table-row-below': addRowBelowHere,
   'table-column-before': addColumnBefore,
   'table-column-after': addColumnAfter,
-  'table-row-delete': deleteRow,
+  'table-row-delete': deleteRowHere,
   'table-column-delete': deleteColumn,
   'table-delete': deleteTable,
   'table-align-left': alignColumn('left'),
@@ -604,6 +603,8 @@ export const EDITOR_COMMANDS: Readonly<Record<string, Command>> = {
   'table-align-none': alignColumn(null),
   'move-up': moveBlock(true),
   'move-down': moveBlock(false),
+  'table-row-up': moveRow(true),
+  'table-row-down': moveRow(false),
   'move-column-left': moveColumn(true),
   'move-column-right': moveColumn(false),
   'insert-link': openLinkEditor,
@@ -713,7 +714,12 @@ export function notoBindings({ mac, onWidthStep, taskStamp }: KeymapOptions): Re
     [mac ? 'Meta-Alt-ArrowDown' : 'Ctrl-Shift-[']: shiftHeading(false),
     [`${mod}-Shift-q`]: wrapIn(nodes.blockquote),
     [`${mod}-k`]: openLinkEditor,
-    [`${mod}-Shift-Backspace`]: clearFormat,
+    // Typora's Delete Row. Clear Format has its own chord, Command-\\; this
+    // one clears only outside a table. In a table with nothing to delete
+    // the press is still spent, or the browser takes it as delete to the
+    // start of the line and empties the cell.
+    [`${mod}-Shift-Backspace`]: (state, dispatch, view) =>
+      deleteRowHere(state, dispatch, view) || clearFormat(state, dispatch, view) || isInTable(state),
 
     [`${mod}-a`]: selectAllStepwise,
     [`${mod}-z`]: undo,
@@ -724,7 +730,7 @@ export function notoBindings({ mac, onWidthStep, taskStamp }: KeymapOptions): Re
     // A quote or dash just put in for what was typed comes back as typed; then
     // whole rows or columns selected; then Typora's Backspace at the head of a
     // block, tried before the ordinary one.
-    Backspace: chainCommands(undoSubstitution, deleteSelectedRowsOrColumns, unwrapAtStart),
+    Backspace: chainCommands(undoSubstitution, deleteSelectedRowsOrColumns, unwrapAtStart, joinIntoTableAbove),
     Delete: deleteSelectedRowsOrColumns,
     // Out past a quote, a list or a code block at the edge of the note. In a
     // table the arrows move by column first (moveCellVertically), and at the
@@ -733,8 +739,9 @@ export function notoBindings({ mac, onWidthStep, taskStamp }: KeymapOptions): Re
     ArrowDown: chainCommands(moveCellVertically(1), leaveMathBlock('last-line'), exitAtEdge(1)),
     ArrowUp: chainCommands(moveCellVertically(-1), exitAtEdge(-1)),
     'Shift-Enter': insertHardBreak,
-    // Typora's Command-Enter: out of a math block anywhere in it; elsewhere a line break.
-    [`${mod}-Enter`]: chainCommands(leaveMathBlock('any'), insertHardBreak),
+    // Typora's Command-Enter: out of a math block anywhere in it, a row below
+    // in a table; elsewhere a line break.
+    [`${mod}-Enter`]: chainCommands(leaveMathBlock('any'), addRowBelowHere, insertHardBreak),
 
     Tab: chainCommands(indentInCodeBlock(false), nextCellOrRow, sinkListItem(nodes.list_item)),
     'Shift-Tab': chainCommands(indentInCodeBlock(true), goToNextCell(-1), liftListItem(nodes.list_item)),
@@ -742,12 +749,20 @@ export function notoBindings({ mac, onWidthStep, taskStamp }: KeymapOptions): Re
     // itself, depending on what the caret is in. Columns get their own.
     'Alt-ArrowUp': moveBlock(true),
     'Alt-ArrowDown': moveBlock(false),
-    // A column moves on the same key its row does, with Shift for the other
-    // axis. It used to be Command with Control, which off macOS resolved to
-    // Control with Control: a chord that cannot be pressed, so moving a
-    // column had no key at all on Windows or Linux.
-    'Alt-Shift-ArrowLeft': moveColumn(true),
-    'Alt-Shift-ArrowRight': moveColumn(false),
+    // On macOS a row and a column move on Typora's Control-Command and an
+    // arrow, which leaves Option-Shift and an arrow selecting by word in a
+    // cell, as it does everywhere else. Off macOS Command-Control would be
+    // Control with Control, a chord that cannot be pressed, so a column
+    // moves on the key its row does, with Shift for the other axis.
+    ...(mac ? {
+      'Ctrl-Meta-ArrowUp': moveRow(true),
+      'Ctrl-Meta-ArrowDown': moveRow(false),
+      'Ctrl-Meta-ArrowLeft': moveColumn(true),
+      'Ctrl-Meta-ArrowRight': moveColumn(false),
+    } : {
+      'Alt-Shift-ArrowLeft': moveColumn(true),
+      'Alt-Shift-ArrowRight': moveColumn(false),
+    }),
 
     // Typora's own chord for it on macOS. Off macOS Control-X is Cut.
     [mac ? 'Ctrl-x' : 'Alt-Shift-x']: toggleTaskStatus(undefined, taskStamp),

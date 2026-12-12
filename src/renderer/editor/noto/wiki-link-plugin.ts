@@ -21,13 +21,15 @@ import { pointerHeld, pointerReleased, selectionEnds } from './pointer-hold';
 export const wikiLinkKey = new PluginKey<DecorationSet>('noto-wiki-links');
 
 /**
- * `[[target]]` or `[[target|label]]`.
+ * `[[target]]` or `[[target|label]]`, or `[[target\|label]]`, the way a
+ * table cell writes the pipe so it does not end the cell. Either is the same
+ * link; the backslash is hidden with the pipe.
  *
  * No newline inside, because a link that spans a paragraph break is a pair of
  * brackets that happen to line up rather than a link anybody wrote. No nested
  * `[` either, so `[[a] [b]]` does not become one long false positive.
  */
-const WIKI_LINK = /\[\[([^[\]\n|]+)(?:\|([^[\]\n]*))?\]\]/g;
+const WIKI_LINK = /\[\[([^[\]\n|]+?)(?:(\\?\|)([^[\]\n]*))?\]\]/g;
 
 
 /**
@@ -66,7 +68,7 @@ export function findWikiLinks(text: string, offset: number): WikiLinkMatch[] {
     const to = from + match[0].length;
     const innerFrom = from + 2;
     const innerTo = to - 2;
-    const rawLabel = match[2];
+    const rawLabel = match[3];
     if (rawLabel === undefined) {
       matches.push({
         from, to, target,
@@ -80,7 +82,7 @@ export function findWikiLinks(text: string, offset: number): WikiLinkMatch[] {
     }
     const label = rawLabel.trim() || target;
     // Mute the path and the pipe; the label is what a reader should see.
-    const muteTo = innerFrom + rawTarget.length + 1;
+    const muteTo = innerFrom + rawTarget.length + match[2]!.length;
     matches.push({
       from, to, target, label,
       linkFrom: muteTo,
