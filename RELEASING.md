@@ -94,6 +94,18 @@ from that changelog section (plus the first-open steps while unsigned),
 flags it a full release, and `release-integrity.yml` marks it Latest, which
 is what Stable reads.
 
+Two more steps in the pull request that bumps the version, for alpha and
+release alike:
+
+- Add a row to `GUIDE_RELEASES` in `src/renderer/guide/entries.ts` with the
+  guide's current `GUIDE_EDITION` and the new version. That is what places
+  the release's guide entries under its heading in What's New, in the app
+  and on the site.
+- Run `pnpm site` with the Noto.docs checkout beside this one, and open a
+  pull request there with the pages it writes (What Noto can do, Keyboard
+  shortcuts, What's new, License and privacy). They are made from this
+  repository's sources and are not edited by hand.
+
 ## Signing, when the credentials exist
 
 Signing is read from the environment, so the same workflow produces unsigned
