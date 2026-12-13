@@ -21,7 +21,7 @@ export const BUILD: BuildInfo = typeof __NTO_BUILD__ !== 'undefined'
   : { version: '0.0.0', commit: 'unknown', tag: null, dirty: false, date: '' };
 
 export const REPOSITORY = 'https://github.com/roobli/Noto';
-export const WEBSITE = 'https://roobli.github.io/Noto.docs/';
+export const WEBSITE = 'https://noto.roobli.org/';
 export const COPYRIGHT = '© 2026 lr00rl';
 
 export type BuildKind = 'release' | 'prerelease' | 'local';

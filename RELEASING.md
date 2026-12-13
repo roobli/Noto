@@ -1,7 +1,7 @@
 # Releasing Noto
 
 How a build becomes something people install. The decisions behind this are
-D1 to D4 in the [decision log](https://roobli.github.io/Noto.docs/direction/decisions).
+D1 to D4 in the [decision log](https://noto.roobli.org/direction/decisions).
 
 ## Three tracks
 
