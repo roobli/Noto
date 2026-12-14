@@ -50,7 +50,8 @@ function ReleaseBlock({ release, first, onShowMe }: {
         <p className="news-note">The first release. Everything it could do is in What Noto Can Do.</p>
       )}
       {more.length > 0 && (
-        <details className="news-more">
+        // With no new features to list, the fixes are the news: shown, not folded.
+        <details className="news-more" open={first && entries.length === 0}>
           <summary>Also in {release.version ?? 'this build'}: {release.log!.changed.length} changed, {release.log!.fixed.length} fixed</summary>
           <ul>{more.map((line, index) => <li key={index}>{line}</li>)}</ul>
         </details>

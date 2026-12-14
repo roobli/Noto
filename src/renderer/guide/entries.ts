@@ -21,6 +21,8 @@ export const GUIDE_RELEASES: ReadonlyArray<readonly [edition: number, version: s
   [9, '0.1.1'],
   [11, '0.1.2'],
   [14, '0.2.0'],
+  // Fixes only: the guide taught nothing new, so its edition is the one before's.
+  [14, '0.2.1'],
 ];
 
 /** The release an edition shipped in, or null while it is still to come. */

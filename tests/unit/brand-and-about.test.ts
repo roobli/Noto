@@ -113,7 +113,7 @@ describe("What's New", () => {
   });
 
   it('places every guide entry in a release, or in the one being made', () => {
-    expect(GUIDE_RELEASES.every(([edition], index) => index === 0 || edition > GUIDE_RELEASES[index - 1]![0])).toBe(true);
+    expect(GUIDE_RELEASES.every(([edition], index) => index === 0 || edition >= GUIDE_RELEASES[index - 1]![0])).toBe(true);
     expect(releaseOfEdition(1)).toBe('0.1.0');
     expect(releaseOfEdition(11)).toBe('0.1.2');
     expect(releaseOfEdition(GUIDE_EDITION)).toEqual(GUIDE_EDITION > GUIDE_RELEASES.at(-1)![0] ? null : expect.any(String));

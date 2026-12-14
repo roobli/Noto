@@ -41,7 +41,7 @@ The four states below come from the packaged build in the light theme.
 ## Project status
 
 Noto is usable and under active development. The current formal release is
-`v0.2.0` (12 December 2026), on the Stable channel; the first release outside
+`v0.2.1` (14 December 2026), on the Stable channel; the first release outside
 alpha was `v0.0.3`. Releases are unsigned by choice: macOS builds are ad-hoc signed and not
 notarized, and the Windows installer is not code-signed.
 Signing comes in a later release: an Apple Developer ID with notarization on
@@ -77,7 +77,7 @@ folder (or a portable zip) on Windows, and a deb, an rpm or an AppImage on
 Linux. Releases up to `v0.1.1` shipped zips for macOS and Squirrel's
 `NotoSetup-<version>.exe` for Windows.
 
-**First open:** `v0.2.0` is unsigned, so each OS warns once on a fresh
+**First open:** `v0.2.1` is unsigned, so each OS warns once on a fresh
 download. That is expected, not a broken build. On macOS, Gatekeeper blocks a
 double-click on the first open; on Windows, SmartScreen asks once (*More info ->
 Run anyway*). Follow [`docs/install.md`](docs/install.md) (short, per
