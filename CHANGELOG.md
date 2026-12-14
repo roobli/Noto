@@ -9,6 +9,16 @@ How releases are made, and what each channel receives, is in
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-14
+
+Update if you paste from web pages. A picture with no alt text, as web pages
+often have, stopped the note it was pasted into from saving, and switching
+to Source Code Mode then left an empty window with the unsaved words gone.
+Both are fixed, and so is a quieter loss: a picture inside a link, such as a
+badge, lost its link the first time its paragraph was edited. Every release
+from `0.0.4` had the first; the second is older. If a note of yours has
+badges or linked pictures and is in git, its history still has the links.
+
 ### Fixed
 
 - **A picture with no alt no longer stops a note from saving, or blanks the
@@ -1433,7 +1443,8 @@ The first release with downloadable builds for macOS, Windows and Linux.
   to link a note.
 - An optional loopback-only remote control for scripts on the same machine.
 
-[Unreleased]: https://github.com/roobli/Noto/compare/v0.2.0...main
+[Unreleased]: https://github.com/roobli/Noto/compare/v0.2.1...main
+[0.2.1]: https://github.com/roobli/Noto/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/roobli/Noto/compare/v0.1.2...v0.2.0
 [0.1.2]: https://github.com/roobli/Noto/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/roobli/Noto/compare/v0.1.0...v0.1.1

@@ -87,8 +87,12 @@ test.describe('About Noto', () => {
       await invokeMenu(app, 'whats-new');
       const first = page.getByTestId('news-release').first();
       await expect(first).toHaveAttribute('open', '');
-      await expect(first.locator('[data-entry-id="about-noto"]')).toBeVisible();
-      await first.locator('[data-entry-id="about-noto"] .news-show').click();
+      // The newest release says something at once: its new features, or its fixes when it has none.
+      await expect(first.locator('.news-entry, .news-more[open] li').first()).toBeVisible();
+      const release = page.locator('[data-testid="news-release"][data-version="0.2.0"]');
+      if ((await release.getAttribute('open')) === null) await release.locator('summary').first().click();
+      await expect(release.locator('[data-entry-id="about-noto"]')).toBeVisible();
+      await release.locator('[data-entry-id="about-noto"] .news-show').click();
       await expect(page.getByTestId('whats-new')).toHaveCount(0);
       await expect(page.locator('[data-entry-id="about-noto"]').first()).toBeVisible();
     } finally {
