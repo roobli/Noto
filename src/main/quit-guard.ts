@@ -17,6 +17,10 @@
  * still open and exits. The deadline is well past the shutdown steps' own
  * deadlines (fifteen seconds together), so it only ever ends a quit that
  * was not going to end.
+ *
+ * It covers the quit up to `will-quit`. After that the main process runs no
+ * more JavaScript and Chromium flushes its profile to disk, which on a busy
+ * disk can keep the process, its window long gone, for half a minute.
  */
 
 export const QUIT_DEADLINE_MS = 20_000;

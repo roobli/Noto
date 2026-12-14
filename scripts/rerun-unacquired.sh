@@ -14,25 +14,42 @@ set -euo pipefail
 repo="$1"
 run="$2"
 
+# Ask GitHub, up to three times. An answer that never comes ends the script
+# with an error: read as "no annotation" it would pass for a real failure, and
+# read as "no jobs" for a run with nothing to do.
+ask() {
+  local try answer
+  for try in 1 2 3; do
+    if answer=$(gh api "$@"); then
+      printf '%s\n' "$answer"
+      return 0
+    fi
+    [ "$try" = 3 ] || sleep "${RETRY_WAIT:-5}"
+  done
+  echo "::error::GitHub did not answer: $1" >&2
+  return 1
+}
+
+jobs=$(ask "repos/$repo/actions/runs/$run/jobs?per_page=100" --paginate --jq '
+  .jobs[]
+  | select(.name | endswith("CI passed") | not)
+  | select(.conclusion == "failure" or .conclusion == "cancelled" or .conclusion == "timed_out")
+  | "\(.id) \(.conclusion) \(.name)"')
+
 capacity=0
 other=0
 while read -r id conclusion name; do
   [ -n "${id:-}" ] || continue
-  why="failed"
-  if [ "$conclusion" = cancelled ] &&
-    gh api "repos/$repo/check-runs/$id/annotations" --jq '.[].message' 2>/dev/null |
-      grep -q 'not acquired by Runner'; then
-    why="no runner"
-    capacity=$((capacity + 1))
-  else
-    other=$((other + 1))
+  notes=""
+  if [ "$conclusion" = cancelled ]; then
+    notes=$(ask "repos/$repo/check-runs/$id/annotations" --jq '.[].message')
   fi
+  case "$notes" in
+    *"not acquired by Runner"*) why="no runner"; capacity=$((capacity + 1)) ;;
+    *) why="failed"; other=$((other + 1)) ;;
+  esac
   echo "$why: $name ($conclusion)"
-done < <(gh api --paginate "repos/$repo/actions/runs/$run/jobs?per_page=100" --jq '
-  .jobs[]
-  | select(.name != "CI passed")
-  | select(.conclusion == "failure" or .conclusion == "cancelled" or .conclusion == "timed_out")
-  | "\(.id) \(.conclusion) \(.name)"')
+done <<< "$jobs"
 
 if [ "$capacity" -eq 0 ]; then
   echo "No job went without a runner; nothing to rerun."

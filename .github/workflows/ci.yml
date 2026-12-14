@@ -251,8 +251,10 @@ jobs:
   # The one status the ruleset requires. A matrix job reports one status per
   # cell, under names that change when the matrix does, so requiring them one
   # by one breaks whenever a shard is added; this stands for all of them. A job
-  # that was skipped (the suite on a push to `main`) is not a failure; one that
-  # failed or was cancelled is.
+  # that was skipped (the suite on a push to `main`) is not a failure; anything
+  # else that did not succeed is. The results that pass are the ones listed: a
+  # job GitHub never gave a runner comes out as `abandoned`, which a list of
+  # failures did not have, so this was green with a shard that never ran.
   passed:
     name: CI passed
     needs: [check, e2e, installers]
@@ -264,7 +266,7 @@ jobs:
           RESULTS: ${{ toJSON(needs.*.result) }}
         run: |
           echo "$RESULTS"
-          if echo "$RESULTS" | grep -Eq '"(failure|cancelled)"'; then
-            echo "::error::A required job failed or was cancelled."
+          if ! echo "$RESULTS" | jq -e 'length > 0 and all(. == "success" or . == "skipped")' > /dev/null; then
+            echo "::error::A required job did not succeed."
             exit 1
           fi
