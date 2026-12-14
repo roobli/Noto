@@ -589,11 +589,16 @@ function withBareAmpersands(safe: Safe): Safe {
 
 /**
  * Run a handler with `state.safe` replaced, putting the original back after.
+ *
+ * The serializer's handlers pass `safe` whatever the node holds, and a picture
+ * with no alt holds null; its own `safe` reads that as no text. So does this,
+ * here for every replacement, which can then take a string.
  */
 function withSafe<T>(state: { safe: Safe }, replacement: (original: Safe) => Safe, run: () => T): T {
   const original = state.safe;
   // The serializer's own `safe` reads its state from `this`.
-  state.safe = replacement(original.bind(state));
+  const replaced = replacement(original.bind(state));
+  state.safe = (value: string | null | undefined, info) => replaced(value ?? '', info);
   try {
     return run();
   } finally {

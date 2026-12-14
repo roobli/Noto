@@ -31,6 +31,7 @@
 
 import { Plugin, TextSelection, type EditorState } from 'prosemirror-state';
 import type { EditorView } from 'prosemirror-view';
+import { linkOver } from './link-plugin';
 
 /** Letters, digits and anything a language writes words with. */
 const WORD = /[\p{L}\p{N}]/u;
@@ -85,14 +86,14 @@ function typeDollar(view: EditorView, from: number, to: number): boolean {
     if (!$from.sameParent(state.doc.resolve(to))) return false;
     const selected = state.doc.textBetween(from, to);
     if (selected.trim().length === 0) return false;
-    const tr = state.tr.replaceRangeWith(from, to, math.create(null, state.schema.text(selected)));
+    const tr = state.tr.replaceRangeWith(from, to, math.create(null, state.schema.text(selected), linkOver(state.doc, from, to)));
     view.dispatch(tr.setSelection(TextSelection.create(tr.doc, from + 1 + selected.length)).scrollIntoView());
     return true;
   }
   const before = from > $from.start() ? state.doc.textBetween(from - 1, from) : '';
   const after = to < $from.end() ? state.doc.textBetween(to, to + 1) : '';
   if (!dollarOpensMath(before, after)) return false;
-  const tr = state.tr.replaceRangeWith(from, to, math.create());
+  const tr = state.tr.replaceRangeWith(from, to, math.create(null, null, linkOver(state.doc, from, to)));
   view.dispatch(tr.setSelection(TextSelection.create(tr.doc, from + 1)).scrollIntoView());
   return true;
 }

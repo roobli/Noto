@@ -9,7 +9,7 @@
 
 import type { Mark, Node as ProseNode } from 'prosemirror-model';
 import type { PhrasingContent, RootContent } from 'mdast';
-import { notoSchema } from './schema';
+import { linkMarks, notoSchema } from './schema';
 import { renderMarkdown } from '../syntax';
 import type { BlockSpan } from '../blocks';
 import {
@@ -94,7 +94,7 @@ function inlineContent(nodes: readonly PhrasingContent[], marks: readonly Mark[]
       case 'image':
         output.push(schema.nodes.image.create({
           src: node.url, alt: node.alt ?? '', title: node.title ?? null, referenceType: null,
-        }));
+        }, null, linkMarks(marks)));
         break;
       case 'imageReference':
         output.push(schema.nodes.image.create({
@@ -104,21 +104,21 @@ function inlineContent(nodes: readonly PhrasingContent[], marks: readonly Mark[]
           referenceType: node.referenceType,
           identifier: node.identifier,
           label: node.label ?? '',
-        }));
+        }, null, linkMarks(marks)));
         break;
       case 'inlineMath':
-        output.push(schema.nodes.math_inline.create(null, textNode(node.value, [])));
+        output.push(schema.nodes.math_inline.create(null, textNode(node.value, []), linkMarks(marks)));
         break;
       case 'footnoteReference':
         output.push(schema.nodes.footnote_reference.create({
           identifier: node.identifier, label: node.label ?? '',
-        }));
+        }, null, linkMarks(marks)));
         break;
       case 'break':
-        output.push(schema.nodes.hard_break.create());
+        output.push(schema.nodes.hard_break.create(null, null, linkMarks(marks)));
         break;
       case 'html':
-        output.push(schema.nodes.inline_html.create({ value: node.value }));
+        output.push(schema.nodes.inline_html.create({ value: node.value }, null, linkMarks(marks)));
         break;
       case 'characterReference':
         output.push(schema.nodes.character_reference.create({ source: node.source, value: node.value }, null, marks));

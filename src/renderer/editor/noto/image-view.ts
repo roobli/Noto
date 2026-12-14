@@ -240,7 +240,7 @@ export class ImageView implements NodeView {
         const { alt, title } = this.node.attrs as { alt: string; title: string | null };
         const src = this.sourceOf();
         if (src === null) return;
-        const tag = this.view.state.schema.nodes.inline_html.create({ value: tagForImage(src, alt, title, zoom) });
+        const tag = this.view.state.schema.nodes.inline_html.create({ value: tagForImage(src, alt, title, zoom) }, null, this.node.marks);
         this.view.dispatch(this.view.state.tr.replaceWith(pos, pos + this.node.nodeSize, tag));
       },
     };

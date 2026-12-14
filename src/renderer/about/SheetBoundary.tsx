@@ -1,6 +1,6 @@
 /**
- * A fault inside a sheet closes that sheet and says so; it must not take the
- * window, and the note in it, down with it. React unmounts the whole tree on
+ * A fault inside a sheet, or Source Code Mode, closes that view and says so; it
+ * must not take the window, and the note in it, down with it. React unmounts the whole tree on
  * an error nothing catches, which turned one bad inventory row into a blank
  * window.
  */

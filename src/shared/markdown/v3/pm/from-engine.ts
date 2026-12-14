@@ -70,7 +70,7 @@
 import type { Mark, Node as ProseNode } from 'prosemirror-model';
 import type { NotoBlockKind } from '../contracts';
 import { mayHoldCharacterReference } from '../syntax';
-import { notoSchema } from './schema';
+import { linkMarks, notoSchema } from './schema';
 import { splitTableRow } from '../table-row';
 
 const schema = notoSchema;
@@ -277,7 +277,7 @@ function plainRunNodes(
   while ((match = re.exec(normalized)) !== null) {
     const before = normalized.slice(lastIndex, match.index);
     if (before.length > 0) nodes.push(...textNodes(before, marks));
-    nodes.push(schema.nodes.hard_break.create(null, null, marks));
+    nodes.push(schema.nodes.hard_break.create(null, null, linkMarks(marks)));
     lastIndex = match.index + match[0].length;
   }
   let after = normalized.slice(lastIndex);
@@ -2139,12 +2139,12 @@ function parseSimpleAsteriskTildeCode(
       }
       const next = input[i + 1]!;
       if (next === '\n') {
-        nodes.push(schema.nodes.hard_break.create(null, null, parentMarks));
+        nodes.push(schema.nodes.hard_break.create(null, null, linkMarks(parentMarks)));
         i += 2;
         continue;
       }
       if (next === '\r') {
-        nodes.push(schema.nodes.hard_break.create(null, null, parentMarks));
+        nodes.push(schema.nodes.hard_break.create(null, null, linkMarks(parentMarks)));
         i += input[i + 2] === '\n' ? 3 : 2;
         continue;
       }
@@ -2159,7 +2159,7 @@ function parseSimpleAsteriskTildeCode(
     }
 
     // Simple inline math `$…$` / `$$…$$` (micromark singleDollarTextMath parity).
-    // from-mdast: math_inline carries no parent marks.
+    // from-mdast: math_inline carries the link it is in, and no other mark.
     if (input[i] === '$') {
       const math = endOfSimpleInlineMath(input, i);
       if (!math) {
@@ -2169,7 +2169,7 @@ function parseSimpleAsteriskTildeCode(
         continue;
       }
       const kids = math.value.length > 0 ? [schema.text(math.value)] : [];
-      nodes.push(schema.nodes.math_inline.create(null, kids));
+      nodes.push(schema.nodes.math_inline.create(null, kids, linkMarks(parentMarks)));
       i = math.end;
       continue;
     }
@@ -2276,8 +2276,8 @@ function parseSimpleAsteriskTildeCode(
       }
       const htmlEnd = endOfSimpleInlineHtml(input, i);
       if (htmlEnd >= 0) {
-        // Match from-mdast: inline_html atoms carry no parent marks.
-        nodes.push(schema.nodes.inline_html.create({ value: input.slice(i, htmlEnd) }));
+        // Match from-mdast: inline_html carries the link it is in, and no other mark.
+        nodes.push(schema.nodes.inline_html.create({ value: input.slice(i, htmlEnd) }, null, linkMarks(parentMarks)));
         i = htmlEnd;
         continue;
       }
@@ -2476,8 +2476,13 @@ function parseSimpleAsteriskTildeCode(
       // Backslash escapes (e.g. `\\]`) do not close the label (CommonMark).
       let labelEnd = -1;
       for (let k = labelStart; k < len; k += 1) {
-        if (input[k] === '\n') break;
+        if (input[k] === '\n') {
+          // A label may run over a line break: micromark reads those.
+          if (input.indexOf(']', k) >= 0) labelEnd = -2;
+          break;
+        }
         if (input[k] === '\\') {
+          if (input[k + 1] === '\n' || input[k + 1] === '\r') continue;
           if (k + 1 < len) k += 1;
           continue;
         }

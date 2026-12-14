@@ -41,7 +41,7 @@ import {
   addRowBelowHere, deleteRowHere, deleteSelectedRowsOrColumns, enterInTable, exitAtEdge, joinIntoTableAbove,
   moveCellVertically, tableFromRows, unwrapAtStart,
 } from './block-edges';
-import { openLinkEditor } from './link-plugin';
+import { linkOver, openLinkEditor } from './link-plugin';
 import { fenceOnEnter, frontmatterOnEnter, undoSubstitution } from './input-rules';
 import { leaveMathBlock } from './math-view';
 import {
@@ -155,7 +155,7 @@ export const wrapInMath: Command = (state, dispatch) => {
   const text = state.doc.textBetween(from, to);
   if (text.trim().length === 0) return false;
   if (dispatch) {
-    const math = nodes.math_inline.create(null, notoSchema.text(text));
+    const math = nodes.math_inline.create(null, notoSchema.text(text), linkOver(state.doc, from, to));
     dispatch(state.tr.replaceRangeWith(from, to, math).scrollIntoView());
   }
   return true;
