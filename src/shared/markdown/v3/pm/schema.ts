@@ -11,7 +11,7 @@
  * `prosemirror-schema-list` so those packages work without adapters.
  */
 
-import { Schema, type MarkSpec, type NodeSpec } from 'prosemirror-model';
+import { Schema, type Mark, type MarkSpec, type NodeSpec } from 'prosemirror-model';
 import { tableNodes } from 'prosemirror-tables';
 import { isCharacterReferenceShape } from '../syntax';
 
@@ -391,3 +391,16 @@ const SOURCE_KIND_LABELS: Readonly<Record<string, string>> = {
 export const notoSchema = new Schema({ nodes, marks });
 
 export type NotoSchema = typeof notoSchema;
+
+/**
+ * The marks a picture, a formula, an inline tag or a line break carries: the
+ * link it is in, and no others.
+ *
+ * A link around one of these is where it goes, and without the mark it was
+ * dropped the first time its paragraph was edited: `[![badge](b.svg)](url)`
+ * was saved as `![badge](b.svg)`. Emphasis changes nothing they show, and
+ * `**` beside one cannot always be written, so it stays with the words.
+ */
+export function linkMarks(marks: readonly Mark[]): readonly Mark[] {
+  return marks.filter((mark) => mark.type.name === 'link');
+}

@@ -70,7 +70,7 @@
 import type { Mark, Node as ProseNode } from 'prosemirror-model';
 import type { NotoBlockKind } from '../contracts';
 import { mayHoldCharacterReference } from '../syntax';
-import { notoSchema } from './schema';
+import { linkMarks, notoSchema } from './schema';
 import { splitTableRow } from '../table-row';
 
 const schema = notoSchema;
@@ -2159,7 +2159,7 @@ function parseSimpleAsteriskTildeCode(
     }
 
     // Simple inline math `$…$` / `$$…$$` (micromark singleDollarTextMath parity).
-    // from-mdast: math_inline carries no parent marks.
+    // from-mdast: math_inline carries the link it is in, and no other mark.
     if (input[i] === '$') {
       const math = endOfSimpleInlineMath(input, i);
       if (!math) {
@@ -2169,7 +2169,7 @@ function parseSimpleAsteriskTildeCode(
         continue;
       }
       const kids = math.value.length > 0 ? [schema.text(math.value)] : [];
-      nodes.push(schema.nodes.math_inline.create(null, kids));
+      nodes.push(schema.nodes.math_inline.create(null, kids, linkMarks(parentMarks)));
       i = math.end;
       continue;
     }
@@ -2276,8 +2276,8 @@ function parseSimpleAsteriskTildeCode(
       }
       const htmlEnd = endOfSimpleInlineHtml(input, i);
       if (htmlEnd >= 0) {
-        // Match from-mdast: inline_html atoms carry no parent marks.
-        nodes.push(schema.nodes.inline_html.create({ value: input.slice(i, htmlEnd) }));
+        // Match from-mdast: inline_html carries the link it is in, and no other mark.
+        nodes.push(schema.nodes.inline_html.create({ value: input.slice(i, htmlEnd) }, null, linkMarks(parentMarks)));
         i = htmlEnd;
         continue;
       }

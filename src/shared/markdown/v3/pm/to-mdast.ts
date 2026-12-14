@@ -19,6 +19,7 @@ import { micromarkShape, renderMarkdown } from '../syntax';
 import { splitBlocks } from '../blocks';
 import { enrichSpansInRange } from '../roobli-md-adapter';
 import { docFromSpans } from './from-mdast';
+import { linkMarks } from './schema';
 import { alignTableMarkdown } from '../table-align';
 
 type AlignType = 'left' | 'right' | 'center' | null;
@@ -117,14 +118,14 @@ function phrasingFrom(node: ProseNode): PhrasingContent[] {
 
   node.forEach((child) => {
     if (child.type.name === 'hard_break') {
-      push({ type: 'break' });
+      push({ type: 'break' }, linkMarks(child.marks));
       return;
     }
     if (child.type.name === 'image') {
       const { src, alt, title, referenceType, identifier, label } = child.attrs;
       push(referenceType
         ? { type: 'imageReference', alt: alt || null, referenceType, identifier, label: label || identifier }
-        : { type: 'image', url: src, alt: alt || null, title: title ?? null });
+        : { type: 'image', url: src, alt: alt || null, title: title ?? null }, linkMarks(child.marks));
       return;
     }
     if (child.type.name === 'math_inline') {
@@ -132,7 +133,7 @@ function phrasingFrom(node: ProseNode): PhrasingContent[] {
       // has no Markdown spelling: written as `$$` it would read back as text,
       // or as the opening of display maths. It is written as nothing.
       if (child.content.size === 0) return;
-      push({ type: 'inlineMath', value: textOf(child) });
+      push({ type: 'inlineMath', value: textOf(child) }, linkMarks(child.marks));
       return;
     }
     if (child.type.name === 'footnote_reference') {
@@ -140,11 +141,11 @@ function phrasingFrom(node: ProseNode): PhrasingContent[] {
         type: 'footnoteReference',
         identifier: child.attrs.identifier,
         label: child.attrs.label || child.attrs.identifier,
-      });
+      }, linkMarks(child.marks));
       return;
     }
     if (child.type.name === 'inline_html') {
-      push({ type: 'html', value: child.attrs.value });
+      push({ type: 'html', value: child.attrs.value }, linkMarks(child.marks));
       return;
     }
     const reference = child.type.name === 'character_reference';

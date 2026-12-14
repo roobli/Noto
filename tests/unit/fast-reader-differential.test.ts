@@ -204,6 +204,21 @@ describe('the fast reader reads what micromark reads', () => {
     }
   });
 
+  it('keeps the link round a formula, a picture and a tag, as micromark reads them', () => {
+    for (const text of [
+      '[$x$](u)',
+      'a [b $x$ c](u) d',
+      'a [*b $x$*](u) d',
+      '**a [$x$](u) b**',
+      '[![p](p.png)](u)',
+      'a [![p](p.png) b](u) d',
+      '[<kbd>K</kbd>](u)',
+      '# [$x$](u) title',
+    ]) {
+      expect(differences('linked', text)).toEqual([]);
+    }
+  });
+
   for (const [name, known] of Object.entries(EXPECTED_FAIL)) {
     it(`still needs the expected-fail for ${name}`, () => {
       expect(mismatches.some((m) => known(m.markdown)), `no mismatch left for "${name}"; remove its entry`).toBe(true);

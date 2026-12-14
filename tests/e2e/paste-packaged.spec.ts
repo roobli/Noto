@@ -106,6 +106,47 @@ test.describe('pasting', () => {
     }
   });
 
+  // The link round a picture used to go the first time its paragraph was written.
+  test('keeps the link round a picture, pasted, typed beside, pressed and edited', async () => {
+    const { app, page, file } = await launch('linked', '[![badge](b.svg)](https://example.invalid/ci) status\n\nLast\n');
+    try {
+      const saved = () => readFile(file, 'utf8');
+      const save = () => page.getByTestId('save-button').click();
+      const end = process.platform === 'darwin' ? 'Meta+ArrowRight' : 'End';
+
+      // Typing after it in the same paragraph.
+      await placeCaret(page, page.locator('.ProseMirror > p').first());
+      await page.keyboard.press(end);
+      await page.keyboard.type(' ok');
+      await save();
+      await expect.poll(saved).toBe('[![badge](b.svg)](https://example.invalid/ci) status ok\n\nLast\n');
+
+      // A plain press selects the picture; it does not leave the note.
+      const before = page.url();
+      await page.locator('.ProseMirror a .noto-image-frame').first().click();
+      await page.waitForTimeout(200);
+      expect(page.url()).toBe(before);
+
+      // Its source is its own, and what is written over it stays in the link.
+      const source = page.getByTestId('image-source');
+      await expect(source).toHaveValue('![badge](b.svg)');
+      await source.fill('![build](c.svg)');
+      await source.press('Enter');
+      await save();
+      await expect.poll(saved).toBe('[![build](c.svg)](https://example.invalid/ci) status ok\n\nLast\n');
+
+      // From a web page, where the picture often has no alt.
+      await placeCaret(page, page.locator('.ProseMirror > p').last());
+      await page.keyboard.press(end);
+      await page.keyboard.press('Enter');
+      await paste(page, '<p>From <a href="https://example.invalid/post"><img src="https://example.invalid/a.png"></a></p>', 'From');
+      await save();
+      await expect.poll(saved).toContain('From [![](https://example.invalid/a.png)](https://example.invalid/post)');
+    } finally {
+      await app.close();
+    }
+  });
+
   test('drops the markup when the paste is plain text', async () => {
     const { app, page } = await launch('plain');
     try {

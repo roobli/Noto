@@ -17,6 +17,11 @@ How releases are made, and what each channel receives, is in
   Code Mode left an empty window with the unsaved words gone. It is written
   as `![](address)`. Whatever else may go wrong while Source Code Mode opens,
   it now closes that view, says so, and leaves the note as it was.
+- **The link round a picture stays.** `[![badge](b.svg)](url)` lost its link
+  the first time anything in its paragraph was edited, in a note that had one
+  already and in what was pasted from a web page. A formula in a link lost it
+  too, and a key or a line break cut the link into pieces. All of them stay
+  in one link, also when the picture's source or its size is changed.
 - **Quitting always ends.** An error on the way out raised a box that held
   the quit until it was clicked, and something that kept holding a quit could
   leave the process behind with its window gone. Errors are logged instead,

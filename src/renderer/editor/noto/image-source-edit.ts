@@ -28,6 +28,7 @@ import { Fragment, Slice, type Node as ProseNode } from 'prosemirror-model';
 import { Decoration, DecorationSet, type EditorView } from 'prosemirror-view';
 import { parseImageTag } from './html-image';
 import { tagForImage, zoomedTag } from './image-tag';
+import { linkMarks } from '../../../shared/markdown/v3/pm/schema';
 import { sliceToMarkdown } from './clipboard';
 import { sliceFromText } from './paste-text';
 
@@ -60,10 +61,10 @@ export function pictureBeside(state: EditorState): number | null {
   return null;
 }
 
-/** A picture's markdown, as the note writes it. */
+/** A picture's markdown, as the note writes it: its own, without the link it may be in. */
 export function pictureSource(node: ProseNode): string {
   if (node.type.name === 'inline_html') return String(node.attrs.value ?? '');
-  return sliceToMarkdown(new Slice(Fragment.from(node), 0, 0)).replace(/\n+$/, '');
+  return sliceToMarkdown(new Slice(Fragment.from(node.mark([])), 0, 0)).replace(/\n+$/, '');
 }
 
 /** Write `text` over the picture at `at`, parsed as the note would read it. Nothing when unchanged. */
@@ -73,7 +74,13 @@ function writeSource(view: EditorView, at: number, text: string): boolean {
   if (!isPicture(node)) return false;
   if (text === pictureSource(node)) return false;
   const $at = state.doc.resolve(at);
-  const inline = inlineFor(state, text, $at);
+  // The link the picture is in holds what takes its place, unless that brings its own.
+  const [link] = linkMarks(node.marks);
+  const written: ProseNode[] = [];
+  inlineFor(state, text, $at).forEach((child) => {
+    written.push(link && linkMarks(child.marks).length === 0 ? child.mark(link.addToSet(child.marks)) : child);
+  });
+  const inline = Fragment.from(written);
   const tr = state.tr.replaceWith(at, at + node.nodeSize, inline);
   // The caret goes after what was written, where it would be after typing it.
   tr.setSelection(TextSelection.create(tr.doc, Math.min(at + inline.size, tr.doc.content.size)));
@@ -297,7 +304,7 @@ export function zoomPicture(view: EditorView, command: string, at: number | null
     value = tagForImage(src, alt, title, zoom);
   }
   if (value === null) return false;
-  const tag = view.state.schema.nodes.inline_html.create({ value });
+  const tag = view.state.schema.nodes.inline_html.create({ value }, null, node.marks);
   view.dispatch(view.state.tr.replaceWith(at, at + node.nodeSize, tag));
   return true;
 }
