@@ -59,8 +59,10 @@ test('the command palette filters, moves, traps the focus, and gives it back', a
     const options = palette.getByRole('option');
     await expect(palette).toBeVisible();
     await expect(field).toBeFocused();
+    // The menu's commands are asked for as the palette opens and come a moment
+    // after its own; counted before they are in, the total is wrong.
+    await expect.poll(() => options.count()).toBeGreaterThan(60);
     const all = await options.count();
-    expect(all).toBeGreaterThan(3);
 
     // The first row is current, and the field says so.
     const activeId = () => field.getAttribute('aria-activedescendant');

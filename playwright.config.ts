@@ -1,4 +1,5 @@
-import { defineConfig } from '@playwright/test';
+import { defineConfig, _electron } from '@playwright/test';
+import { limitClose } from './tests/e2e/close-limit';
 
 /*
  * Keep the app off screen for the whole run, except on CI off macOS.
@@ -22,6 +23,10 @@ import { defineConfig } from '@playwright/test';
  * including any added later.
  */
 process.env.NOTO_HEADLESS = process.env.CI && process.platform !== 'darwin' ? '0' : '1';
+
+// A process that outlives its quit is ended rather than waited on for good.
+// Here for the same reason: each worker reads this file before its specs.
+limitClose(_electron);
 
 export default defineConfig({
   testDir: './tests/e2e',
