@@ -24,7 +24,7 @@ React and ProseMirror.
 </details>
 
 Downloads, guides and the project's direction live at
-[roobli.github.io/Noto.docs](https://roobli.github.io/Noto.docs/).
+[noto.roobli.org](https://noto.roobli.org/).
 
 ## Around the window
 
