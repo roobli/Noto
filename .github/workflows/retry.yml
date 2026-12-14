@@ -1,7 +1,7 @@
 # The weekly full run asks for four macOS shards and the macOS installers at
 # once, and the hosted arm64 pool sometimes has no runner for some of them:
-# those jobs end cancelled with their tests never run, and `CI passed` fails
-# the run for queueing rather than a test (2026-11-30 and 2026-12-07). When a
+# those jobs end cancelled with their tests never run, and the run fails for
+# queueing rather than a test (2026-11-30 and 2026-12-07). When a
 # scheduled CI run fails only that way, its failed jobs are run once more.
 # scripts/rerun-unacquired.sh decides; any other failure leaves the run alone.
 name: Retry jobs without a runner
