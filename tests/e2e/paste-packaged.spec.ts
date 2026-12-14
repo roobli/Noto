@@ -21,6 +21,22 @@ async function launch(name: string, body = '# Paste\n\nBefore.\n\nAfter.\n'): Pr
   return { app, page, file };
 }
 
+async function invokeMenu(app: ElectronApplication, id: string): Promise<void> {
+  await app.evaluate(({ Menu }, wanted) => {
+    const find = (items: Electron.MenuItem[]): Electron.MenuItem | null => {
+      for (const item of items) {
+        if (item.id === wanted) return item;
+        const nested = item.submenu ? find(item.submenu.items) : null;
+        if (nested) return nested;
+      }
+      return null;
+    };
+    const target = find(Menu.getApplicationMenu()!.items);
+    if (!target) throw new Error(`no menu item ${wanted}`);
+    target.click();
+  }, id);
+}
+
 /** Paste a clipboard fragment where the caret is. */
 async function paste(page: Page, html: string, text: string): Promise<void> {
   await page.evaluate(({ html: markup, text: plain }) => {
@@ -64,6 +80,27 @@ test.describe('pasting', () => {
       expect(saved).toContain('A **bold** word and a [link](https://example.com).');
       expect(saved).toContain('- one\n- two');
       expect(saved).not.toContain('<h3>');
+    } finally {
+      await app.close();
+    }
+  });
+
+  // A picture with no alt used to throw when its paragraph was written: the
+  // save failed, and Source Code Mode left a blank window (2026-12-14).
+  test('keeps a picture that has no alt, through Source Code Mode and a save', async () => {
+    const { app, page, file } = await launch('no-alt', '');
+    try {
+      await page.locator('.ProseMirror').click();
+      await paste(page, '<p>Seen here <img src="https://example.invalid/a.png"></p>', 'Seen here');
+      await expect(page.locator('.ProseMirror img')).toHaveCount(1);
+
+      await invokeMenu(app, 'source-code-mode');
+      await expect(page.getByTestId('source-input')).toHaveValue(/Seen here !\[\]\(https:\/\/example\.invalid\/a\.png\)/);
+      await invokeMenu(app, 'source-code-mode');
+      await expect(page.getByTestId('source-mode')).toHaveCount(0);
+
+      await page.getByTestId('save-button').click();
+      await expect.poll(async () => readFile(file, 'utf8')).toContain('Seen here ![](https://example.invalid/a.png)');
     } finally {
       await app.close();
     }

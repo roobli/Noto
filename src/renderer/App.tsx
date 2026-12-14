@@ -4102,19 +4102,23 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
               aria-hidden={codeView !== null || doc.document.documentId !== activeId}
             >
               {sourceMode && doc.document.documentId === activeId && editorsRef.current.get(doc.document.documentId) && (
-                <SourceModeView
-                  key={`${doc.document.documentId}:${sourceReloads}:${editorsReady}`}
-                  editor={editorsRef.current.get(doc.document.documentId)!}
-                  fileText={doc.document.text}
-                  startBlock={activeBlock}
-                  start={sourceEnterAnchorRef.current}
-                  registerAnchor={registerSourceAnchor}
-                  takeLeaveAnchor={takeSourceLeaveAnchor}
-                  onPlaced={markSourcePlaced}
-                  registerFlush={(flush) => { sourceFlushRef.current = flush; }}
-                  registerHistory={(step) => { sourceHistoryRef.current = step; }}
-                  stale={sourceStaleRef}
-                />
+                // It writes the note while it renders, and a block that cannot be
+                // written must cost this view, not the window with the unsaved words in it.
+                <SheetBoundary name="Source Code Mode" onFault={() => setSourceMode(false)}>
+                  <SourceModeView
+                    key={`${doc.document.documentId}:${sourceReloads}:${editorsReady}`}
+                    editor={editorsRef.current.get(doc.document.documentId)!}
+                    fileText={doc.document.text}
+                    startBlock={activeBlock}
+                    start={sourceEnterAnchorRef.current}
+                    registerAnchor={registerSourceAnchor}
+                    takeLeaveAnchor={takeSourceLeaveAnchor}
+                    onPlaced={markSourcePlaced}
+                    registerFlush={(flush) => { sourceFlushRef.current = flush; }}
+                    registerHistory={(step) => { sourceHistoryRef.current = step; }}
+                    stale={sourceStaleRef}
+                  />
+                </SheetBoundary>
               )}
               <div hidden={sourceMode} className="canvas-rendered">
               {settings.fileTags && doc.document.documentId === activeId && (

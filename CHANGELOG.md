@@ -9,6 +9,19 @@ How releases are made, and what each channel receives, is in
 
 ## [Unreleased]
 
+### Fixed
+
+- **A picture with no alt no longer stops a note from saving, or blanks the
+  window.** A picture pasted from a web page often has no alt, and writing the
+  paragraph it was in failed: the save was refused, and switching to Source
+  Code Mode left an empty window with the unsaved words gone. It is written
+  as `![](address)`. Whatever else may go wrong while Source Code Mode opens,
+  it now closes that view, says so, and leaves the note as it was.
+- **Quitting always ends.** An error on the way out raised a box that held
+  the quit until it was clicked, and something that kept holding a quit could
+  leave the process behind with its window gone. Errors are logged instead,
+  and a quit that has not finished after 20 seconds is ended.
+
 ## [0.2.0] - 2026-12-12
 
 Noto has a new icon, the turning ribbon: the n of Noto drawn as one ribbon
