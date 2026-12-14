@@ -214,6 +214,14 @@ describe('the fast reader reads what micromark reads', () => {
       'a [![p](p.png) b](u) d',
       '[<kbd>K</kbd>](u)',
       '# [$x$](u) title',
+      // A link's words may run over a line break, hard or soft.
+      '[a  \nb](u)',
+      '[a\\\nb](u)',
+      '[a\nb](u)',
+      '[  \na](u)',
+      '**a  \nb**',
+      'see ![a\nb](p.png)',
+      'array[0\nrest',
     ]) {
       expect(differences('linked', text)).toEqual([]);
     }

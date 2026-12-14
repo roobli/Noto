@@ -277,7 +277,7 @@ function plainRunNodes(
   while ((match = re.exec(normalized)) !== null) {
     const before = normalized.slice(lastIndex, match.index);
     if (before.length > 0) nodes.push(...textNodes(before, marks));
-    nodes.push(schema.nodes.hard_break.create(null, null, marks));
+    nodes.push(schema.nodes.hard_break.create(null, null, linkMarks(marks)));
     lastIndex = match.index + match[0].length;
   }
   let after = normalized.slice(lastIndex);
@@ -2139,12 +2139,12 @@ function parseSimpleAsteriskTildeCode(
       }
       const next = input[i + 1]!;
       if (next === '\n') {
-        nodes.push(schema.nodes.hard_break.create(null, null, parentMarks));
+        nodes.push(schema.nodes.hard_break.create(null, null, linkMarks(parentMarks)));
         i += 2;
         continue;
       }
       if (next === '\r') {
-        nodes.push(schema.nodes.hard_break.create(null, null, parentMarks));
+        nodes.push(schema.nodes.hard_break.create(null, null, linkMarks(parentMarks)));
         i += input[i + 2] === '\n' ? 3 : 2;
         continue;
       }
@@ -2476,8 +2476,13 @@ function parseSimpleAsteriskTildeCode(
       // Backslash escapes (e.g. `\\]`) do not close the label (CommonMark).
       let labelEnd = -1;
       for (let k = labelStart; k < len; k += 1) {
-        if (input[k] === '\n') break;
+        if (input[k] === '\n') {
+          // A label may run over a line break: micromark reads those.
+          if (input.indexOf(']', k) >= 0) labelEnd = -2;
+          break;
+        }
         if (input[k] === '\\') {
+          if (input[k + 1] === '\n' || input[k + 1] === '\r') continue;
           if (k + 1 < len) k += 1;
           continue;
         }

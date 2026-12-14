@@ -14,9 +14,9 @@
  */
 
 import { Plugin, PluginKey, TextSelection, type Command, type EditorState } from 'prosemirror-state';
-import type { Mark } from 'prosemirror-model';
+import { Mark, type Node as ProseNode } from 'prosemirror-model';
 import type { EditorView } from 'prosemirror-view';
-import { notoSchema } from '../../../shared/markdown/v3/pm/schema';
+import { linkMarks, notoSchema } from '../../../shared/markdown/v3/pm/schema';
 import { isComposing } from '../../ime';
 
 export interface LinkTarget {
@@ -93,13 +93,48 @@ export function linkTarget(state: EditorState): LinkTarget | null {
   return { from, to, href: '', existing: false };
 }
 
+/** `node` in `link` as well as its own marks, whatever those say about company: the file may hold any of them in a link. */
+export function withLink(node: ProseNode, link: Mark): ProseNode {
+  return node.mark(Mark.setFrom([...node.marks.filter((mark) => mark.type !== link.type), link]));
+}
+
+/**
+ * The link that everything from `from` to `to` is in, for a formula that takes
+ * its place; at a caret, the link that typing there goes on with.
+ */
+export function linkOver(doc: ProseNode, from: number, to: number): readonly Mark[] {
+  if (from === to) return linkMarks(doc.resolve(from).marks());
+  let shared: Mark | null | undefined;
+  doc.nodesBetween(from, to, (node) => {
+    if (!node.isInline) return true;
+    const own = linkMarks(node.marks)[0] ?? null;
+    shared = shared === undefined || (own && shared?.eq(own)) ? own : null;
+    return false;
+  });
+  return shared ? [shared] : [];
+}
+
 /** Put `href` on the range, or take the link off it when `href` is empty. */
 export function applyLink(view: EditorView, target: LinkTarget, href: string): void {
   const link = notoSchema.marks.link;
   const transaction = view.state.tr.removeMark(target.from, target.to, link);
   const trimmed = href.trim();
   if (trimmed.length > 0) {
-    transaction.addMark(target.from, target.to, link.create({ href: trimmed, title: null }));
+    const mark = link.create({ href: trimmed, title: null });
+    transaction.addMark(target.from, target.to, mark);
+    // `addMark` passes over what it takes for unmarkable: a formula, which has
+    // text inside it, and inline code, which lets no other mark in. Both are
+    // written inside a link, so the ones left out are given it here.
+    const left: { from: number; node: ProseNode }[] = [];
+    transaction.doc.nodesBetween(target.from, target.to, (node, at) => {
+      if (!node.isInline) return true;
+      if (!mark.isInSet(node.marks)) {
+        const from = Math.max(at, target.from);
+        left.push({ from, node: node.isText ? node.cut(from - at, Math.min(at + node.nodeSize, target.to) - at) : node });
+      }
+      return false;
+    });
+    for (const { from, node } of left) transaction.replaceWith(from, from + node.nodeSize, withLink(node, mark));
   }
   transaction.setSelection(TextSelection.create(transaction.doc, target.to));
   view.dispatch(transaction);

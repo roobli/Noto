@@ -29,6 +29,7 @@ import { Decoration, DecorationSet, type EditorView } from 'prosemirror-view';
 import { parseImageTag } from './html-image';
 import { tagForImage, zoomedTag } from './image-tag';
 import { linkMarks } from '../../../shared/markdown/v3/pm/schema';
+import { withLink } from './link-plugin';
 import { sliceToMarkdown } from './clipboard';
 import { sliceFromText } from './paste-text';
 
@@ -78,7 +79,7 @@ function writeSource(view: EditorView, at: number, text: string): boolean {
   const [link] = linkMarks(node.marks);
   const written: ProseNode[] = [];
   inlineFor(state, text, $at).forEach((child) => {
-    written.push(link && linkMarks(child.marks).length === 0 ? child.mark(link.addToSet(child.marks)) : child);
+    written.push(link && linkMarks(child.marks).length === 0 ? withLink(child, link) : child);
   });
   const inline = Fragment.from(written);
   const tr = state.tr.replaceWith(at, at + node.nodeSize, inline);

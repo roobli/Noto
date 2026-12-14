@@ -19,6 +19,7 @@ import {
 import type { MarkType, NodeType } from 'prosemirror-model';
 import { TextSelection, type Command, type EditorState, type Plugin, type Transaction } from 'prosemirror-state';
 import { notoSchema } from '../../../shared/markdown/v3/pm/schema';
+import { linkOver } from './link-plugin';
 
 export interface InputRuleOptions {
   /**
@@ -112,7 +113,7 @@ function inlineMathRule(): InputRule {
     return state.tr.replaceRangeWith(
       start,
       end,
-      notoSchema.nodes.math_inline.create(null, notoSchema.text(content)),
+      notoSchema.nodes.math_inline.create(null, notoSchema.text(content), linkOver(state.doc, start, end)),
     );
   });
 }
