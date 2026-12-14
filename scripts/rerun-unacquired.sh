@@ -30,7 +30,7 @@ while read -r id conclusion name; do
   echo "$why: $name ($conclusion)"
 done < <(gh api --paginate "repos/$repo/actions/runs/$run/jobs?per_page=100" --jq '
   .jobs[]
-  | select(.name != "CI passed")
+  | select(.name | endswith("CI passed") | not)
   | select(.conclusion == "failure" or .conclusion == "cancelled" or .conclusion == "timed_out")
   | "\(.id) \(.conclusion) \(.name)"')
 
