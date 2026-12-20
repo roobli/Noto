@@ -29,8 +29,8 @@ export interface RailSearchProps {
    * same switch (the chip, or Alt-Command-A) widens all of them.
    */
   readonly focus?: { readonly scope: string; readonly name: string; readonly wide: boolean; readonly onWide: (wide: boolean) => void } | null;
-  /** Open a note at the first line the query matches on. */
-  readonly onOpenMatch: (path: string, query: string) => void;
+  /** Open a note at the matched line, or its first line when no specific line was chosen. */
+  readonly onOpenMatch: (path: string, query: string, lineNumber?: number | null) => void;
   /** The note in front, so its row reads as the one being looked at. */
   readonly currentPath: string | null;
   /** Escape in the field, or the close button: back to the files. */
@@ -107,7 +107,7 @@ export function RailSearch({ onSearch, onOpenMatch, currentPath, onClose, focus 
             if (event.key === 'Escape') { event.preventDefault(); onClose(); }
             if (event.key === 'Enter' && result.matches.length > 0) {
               event.preventDefault();
-              onOpenMatch(result.matches[0].path, trimmed);
+              onOpenMatch(result.matches[0].path, trimmed, result.matches[0].lines[0]?.lineNumber ?? null);
             }
           }}
         />
@@ -150,7 +150,7 @@ export function RailSearch({ onSearch, onOpenMatch, currentPath, onClose, focus 
                   data-testid="search-hit"
                 >
                   <button type="button" className="rail-hit-file" title={match.relativePath}
-                    onClick={() => onOpenMatch(match.path, trimmed)}>
+                    onClick={() => onOpenMatch(match.path, trimmed, match.lines[0]?.lineNumber ?? null)}>
                     <span className="rail-hit-name">{match.name.replace(/\.md$/i, '')}</span>
                     {folder.length > 0 && <span className="rail-hit-folder">{folder}</span>}
                     <span className="rail-hit-count">{match.occurrences}</span>
@@ -162,7 +162,7 @@ export function RailSearch({ onSearch, onOpenMatch, currentPath, onClose, focus 
                       key={line.lineNumber}
                       data-testid="search-line"
                       title={`Line ${line.lineNumber}`}
-                      onClick={() => onOpenMatch(match.path, trimmed)}
+                      onClick={() => onOpenMatch(match.path, trimmed, line.lineNumber)}
                     >
                       <span className="rail-hit-text">
                         {line.line.slice(0, line.column)}

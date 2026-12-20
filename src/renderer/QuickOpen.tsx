@@ -24,6 +24,10 @@ import type {
 import {
   contentDebounceMs, isPathQuery, matchPositions, rankCandidates, type ScoreKeys,
 } from '../shared/search/v1/fuzzy';
+import {
+  parseContentQuery, splitTwoStage, type ContentSearchFlags,
+} from '../shared/search/content-query';
+import type { SearchFlags } from '../shared/search/pattern';
 import { searchBoost, type FrecencyStoreV1 } from '../shared/search/v1/frecency';
 import { pathTail } from './quick-open-path';
 import { foldersOf, withinScope } from './quick-open-folders';
@@ -45,11 +49,27 @@ import { QUICK_SPLIT_MAX, QUICK_SPLIT_MIN, type QuickOpenPreviewV1 } from '../sh
 const LIMIT = 30;
 /** Opened notes enough to fill the list with nothing typed; fewer, and the notes changed lately follow. */
 const RECENT_FLOOR = 12;
+/** Max line-level `:Rg` hits drawn at once in Text mode. */
+const CONTENT_ROW_LIMIT = 200;
+/** Limits requested from main in Quick Open's line-level Text mode. */
+const CONTENT_SEARCH_LIMITS = { maxPerFile: 50, maxFiles: 200 } as const;
 /** The gutter between the list and the preview, which is the divider. */
 const GUTTER = 28;
 
 interface Candidate extends ScoreKeys {
   readonly entry: WorkspaceIndexEntryV1;
+}
+
+interface ContentLineRow extends ScoreKeys {
+  readonly key: string;
+  readonly path: string;
+  readonly name: string;
+  readonly relativePath: string;
+  readonly lineNumber: number;
+  readonly column: number;
+  readonly length: number;
+  readonly line: string;
+  readonly occurrences: number;
 }
 
 /**
@@ -87,13 +107,20 @@ export interface QuickOpenProps {
   readonly onMode: (mode: QuickOpenMode) => void;
   /** Runs a content search. Replies for superseded queries are dropped by the
    *  caller, so this only ever has to answer the last one asked. */
-  readonly onSearchContent: (query: string, scope: string) => Promise<{
+  readonly onSearchContent: (
+    query: string,
+    scope: string,
+    flags?: ContentSearchFlags,
+    limits?: { readonly maxPerFile?: number; readonly maxFiles?: number },
+  ) => Promise<{
     matches: readonly WorkspaceContentMatchV1[];
     truncated: boolean;
     timedOut: boolean;
+    invalidPattern?: boolean;
+    engine?: 'rg' | 'node';
   } | null>;
-  /** Opens a note and puts the query's first match on screen. */
-  readonly onOpenMatch: (path: string, query: string) => void;
+  /** Opens a note and puts the matched line (and query highlight) on screen. */
+  readonly onOpenMatch: (path: string, query: string, lineNumber?: number | null) => void;
   readonly entries: readonly WorkspaceIndexEntryV1[];
   readonly frecency: FrecencyStoreV1;
   readonly truncated: boolean;
@@ -210,6 +237,14 @@ export function QuickOpen({
 }: QuickOpenProps) {
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState(0);
+  /** Content-mode search switches (`Aa`, `ab`, `.*`); smart-case applies whenever `caseSensitive` is off. */
+  const [contentFlags, setContentFlags] = useState<SearchFlags>({ caseSensitive: false, wholeWord: false, regex: false });
+  /**
+   * Stage-2 `:Rg` filter lock: when set, `lockedRg` holds the ripgrep query
+   * whose line-level results are pinned in memory, and the input box filters
+   * those rows locally at 0 ms with fzf extended syntax (`'`, `!`, `^`, `$`, `|`).
+   */
+  const [lockedRg, setLockedRg] = useState<string | null>(null);
   /** Why the last thing asked to be made was not, until the box changes. */
   const [notice, setNotice] = useState<string | null>(null);
   const making = useRef(false);
@@ -230,6 +265,7 @@ export function QuickOpen({
   useEffect(() => {
     if (!open) return;
     setQuery('');
+    setLockedRg(null);
     setSelected(0);
     // Inside the folder the tree is focused on, as the tree is.
     setScope(focusScope);
@@ -294,48 +330,104 @@ export function QuickOpen({
   const outlineFiltering = outlineMatch.terms.length > 0;
 
   const [content, setContent] = useState<{
-    matches: readonly WorkspaceContentMatchV1[]; truncated: boolean; timedOut: boolean;
-  }>({ matches: [], truncated: false, timedOut: false });
+    matches: readonly WorkspaceContentMatchV1[];
+    truncated: boolean;
+    timedOut: boolean;
+    invalidPattern?: boolean;
+    engine?: 'rg' | 'node';
+  }>({ matches: [], truncated: false, timedOut: false, invalidPattern: false });
   const [searching, setSearching] = useState(false);
+
+  const stageSplit = useMemo(() => {
+    if (lockedRg !== null) return { primary: lockedRg, filter: terms.trim(), staged: true };
+    return splitTwoStage(terms);
+  }, [lockedRg, terms]);
+  const stage1Query = stageSplit.primary;
+  const stage2Filter = stageSplit.filter;
+
+  const effectiveContentFlags = useMemo<ContentSearchFlags>(() => ({
+    ...contentFlags,
+    smartCase: !contentFlags.caseSensitive,
+    extended: !contentFlags.regex,
+  }), [contentFlags]);
 
   /*
    * The scan is debounced and superseded.
    *
-   * A reply for a query the reader has already typed past is worse than no
-   * reply: it replaces what they are looking at with an answer to a question
-   * they have moved on from. The effect's own cleanup marks the request stale,
-   * so only the last one asked is ever shown.
+   * Only Stage 1 (`stage1Query`) calls main/ripgrep; typing in Stage 2
+   * (`stage2Filter`, either via `-- ` or after locking with `⌃G`) filters the
+   * pinned results locally with zero disk I/O.
    */
   useEffect(() => {
     if (!open || effectiveMode !== 'content') return;
-    const trimmed = terms.trim();
-    if (trimmed.length === 0) {
-      setContent({ matches: [], truncated: false, timedOut: false });
+    if (stage1Query.length === 0) {
+      setContent({ matches: [], truncated: false, timedOut: false, invalidPattern: false });
       setSearching(false);
       return;
     }
     let current = true;
     setSearching(true);
     const timer = setTimeout(() => {
-      void onSearchContent(trimmed, effectiveScope).then((reply) => {
+      void onSearchContent(stage1Query, effectiveScope, effectiveContentFlags, CONTENT_SEARCH_LIMITS).then((reply) => {
         if (!current) return;
         setSearching(false);
         if (reply) setContent(reply);
       });
-    }, contentDebounceMs(trimmed));
+    }, contentDebounceMs(stage1Query));
     return () => { current = false; clearTimeout(timer); };
-  }, [open, effectiveMode, terms, effectiveScope, onSearchContent]);
+  }, [open, effectiveMode, stage1Query, effectiveScope, effectiveContentFlags, onSearchContent]);
 
-  useEffect(() => { setSelected(0); }, [effectiveMode]);
+  useEffect(() => {
+    setSelected(0);
+    if (effectiveMode !== 'content') setLockedRg(null);
+  }, [effectiveMode]);
 
+  const allContentRows = useMemo<ContentLineRow[]>(() => {
+    const rows: ContentLineRow[] = [];
+    for (const match of content.matches) {
+      for (const line of match.lines) {
+        const where = `${match.relativePath}:${line.lineNumber}`;
+        rows.push({
+          key: `${match.path}:${line.lineNumber}`,
+          path: match.path,
+          name: match.name,
+          relativePath: match.relativePath,
+          lineNumber: line.lineNumber,
+          column: line.column,
+          length: line.length,
+          line: line.line,
+          occurrences: match.occurrences,
+          nameKey: line.line.toLowerCase(),
+          pathKey: where.toLowerCase(),
+          rawName: line.line,
+          rawPath: where,
+        });
+      }
+    }
+    return rows;
+  }, [content.matches]);
+
+  const contentRows = useMemo<ContentLineRow[]>(() => {
+    if (stage2Filter.length === 0) return allContentRows.slice(0, CONTENT_ROW_LIMIT);
+    const pathQuery = isPathQuery(stage2Filter);
+    return rankCandidates(
+      allContentRows,
+      stage2Filter,
+      () => ({ pathQuery, frecencyBoost: 0 }),
+      CONTENT_ROW_LIMIT,
+    );
+  }, [allContentRows, stage2Filter]);
+  const shownFiles = useMemo(() => new Set(contentRows.map((row) => row.path)).size, [contentRows]);
 
   const candidates = useMemo<Candidate[]>(() => withinScope(entries, effectiveScope).map((entry) => ({
     entry,
     nameKey: entry.name.toLowerCase(),
     pathKey: entry.relativePath.toLowerCase(),
+    rawName: entry.name,
+    rawPath: entry.relativePath,
   })), [entries, effectiveScope]);
 
-  /** The folders tab's own rows, ranked by the same fuzzy match. */
+  /** The folders tab's own rows, ranked by the same fzf-extended match. */
   const folders = useMemo(() => foldersOf(entries), [entries]);
   const folderResults = useMemo(() => {
     const within = folders.filter((folder) => folder.relativePath !== effectiveScope
@@ -347,6 +439,8 @@ export function QuickOpen({
         folder,
         nameKey: folder.name.toLowerCase(),
         pathKey: folder.relativePath.toLowerCase(),
+        rawName: folder.name,
+        rawPath: folder.relativePath,
       })),
       trimmed,
       () => ({ pathQuery: isPathQuery(trimmed), frecencyBoost: 0 }),
@@ -409,7 +503,7 @@ export function QuickOpen({
       return;
     }
     setSelected(0);
-  }, [query, inPlaceOutline, outlineMatch.terms.length, outlineCandidates, currentHeading]);
+  }, [query, inPlaceOutline, outlineMatch.terms.length, outlineCandidates, currentHeading, contentFlags, lockedRg]);
 
   /*
    * What can be done with what was typed besides opening a match: open a
@@ -431,7 +525,7 @@ export function QuickOpen({
   useEffect(() => {
     listRef.current?.querySelector('[aria-selected="true"]')
       ?.scrollIntoView({ block: 'nearest' });
-  }, [selected, results, outlineMatch.items]);
+  }, [selected, results, contentRows, outlineMatch.items]);
 
   /*
    * The row under the pointer is the selected row, as the keys' row is: one
@@ -452,11 +546,32 @@ export function QuickOpen({
     onClose();
   }, [canInsertLink, linking, onClose, onInsertLink, onOpenFile]);
 
-  const chooseMatch = useCallback((match: WorkspaceContentMatchV1 | undefined) => {
-    if (!match) return;
-    onOpenMatch(match.path, terms.trim());
+  const chooseMatch = useCallback((row: ContentLineRow | undefined) => {
+    if (!row) return;
+    const parsedContent = parseContentQuery(stage1Query, effectiveContentFlags);
+    const highlightQuery = parsedContent.anchor?.value ?? stage1Query;
+    onOpenMatch(row.path, highlightQuery, row.lineNumber);
     onClose();
-  }, [onClose, onOpenMatch, terms]);
+  }, [effectiveContentFlags, onClose, onOpenMatch, stage1Query]);
+
+  const toggleContentFlag = useCallback((key: keyof SearchFlags) => {
+    setContentFlags((current) => ({ ...current, [key]: !current[key] }));
+    inputRef.current?.focus();
+  }, []);
+
+  const toggleStage2Lock = useCallback(() => {
+    if (effectiveMode !== 'content') return;
+    if (lockedRg !== null) {
+      setQuery(lockedRg);
+      setLockedRg(null);
+      setSelected(0);
+    } else if (stage1Query.length > 0) {
+      setLockedRg(stage1Query);
+      setQuery(stage2Filter);
+      setSelected(0);
+    }
+    inputRef.current?.focus();
+  }, [effectiveMode, lockedRg, stage1Query, stage2Filter]);
 
   const chooseHeading = useCallback((candidate: HeadingCandidate | undefined) => {
     if (!candidate || !onGoToBlock) return;
@@ -467,7 +582,7 @@ export function QuickOpen({
   const baseCount = inPlaceOutline
     ? outlineMatch.items.length
     : effectiveMode === 'content'
-      ? content.matches.length
+      ? contentRows.length
       : effectiveMode === 'folders' ? folderResults.length : results.length;
   const rowCount = baseCount + actions.length;
 
@@ -626,6 +741,19 @@ export function QuickOpen({
       onPreviewView?.(previewView === 'source' ? 'rendered' : 'source');
       return;
     }
+    // Text-mode search toggles & Stage-2 lock: Option+C (Case), Option+W (Word),
+    // Option+R (Regex), and Ctrl+G / Option+F (lock rg results & filter locally).
+    if (effectiveMode === 'content' && !event.metaKey) {
+      if (event.altKey && !event.ctrlKey && event.code === 'KeyC') { event.preventDefault(); toggleContentFlag('caseSensitive'); return; }
+      if (event.altKey && !event.ctrlKey && event.code === 'KeyW') { event.preventDefault(); toggleContentFlag('wholeWord'); return; }
+      if (event.altKey && !event.ctrlKey && event.code === 'KeyR') { event.preventDefault(); toggleContentFlag('regex'); return; }
+      if ((event.ctrlKey && !event.altKey && event.key.toLowerCase() === 'g')
+        || (event.altKey && !event.ctrlKey && event.code === 'KeyF')) {
+        event.preventDefault();
+        toggleStage2Lock();
+        return;
+      }
+    }
     // The divider, from the keyboard: Option and the brackets move it.
     if (event.altKey && !event.metaKey && !event.ctrlKey && (event.code === 'BracketLeft' || event.code === 'BracketRight')) {
       event.preventDefault();
@@ -635,12 +763,21 @@ export function QuickOpen({
     // The width, on the same keys the author's own palette uses, and the same
     // keys the document's own column uses one level out.
     if (stepSheetWidth(event, sheet)) return;
-    // Backspace on an empty box steps back out of the folder, which is the
-    // way out of a scope that does not need a control of its own.
-    if ((event.key === 'Backspace' || event.key === 'ArrowLeft') && query.length === 0 && scope.length > 0) {
-      event.preventDefault();
-      setScope((current) => current.split('/').slice(0, -1).join('/'));
-      return;
+    // Backspace on an empty box first unlocks a pinned Stage-2 `:Rg` filter,
+    // then steps back out of the folder scope.
+    if ((event.key === 'Backspace' || event.key === 'ArrowLeft') && query.length === 0) {
+      if (lockedRg !== null) {
+        event.preventDefault();
+        setQuery(lockedRg);
+        setLockedRg(null);
+        setSelected(0);
+        return;
+      }
+      if (scope.length > 0) {
+        event.preventDefault();
+        setScope((current) => current.split('/').slice(0, -1).join('/'));
+        return;
+      }
     }
     if (event.key === 'ArrowDown' || (event.ctrlKey && event.key === 'n')) {
       event.preventDefault();
@@ -664,21 +801,26 @@ export function QuickOpen({
       // Shift makes the note that was typed whatever matched it, as Obsidian's switcher does.
       if (event.shiftKey && effectiveMode === 'files') { void runAction(actions.find((action) => action.kind === 'new-note')); return; }
       if (selected >= baseCount) { void runAction(actions[selected - baseCount]); return; }
-      if (effectiveMode === 'content') chooseMatch(content.matches[selected]);
+      if (effectiveMode === 'content') chooseMatch(contentRows[selected]);
       else if (effectiveMode === 'folders') enterFolder(folderResults[selected]);
       else choose(results[selected], event.altKey);
     }
   };
 
-  // The note in front of the list, for the preview: the selected heading's line in the active note, the selected file, or the selected match at its line.
+  // The note in front of the list, for the preview: the selected heading's line in the active note, the selected file, or the selected match at its exact line.
   const previewTarget: PreviewTarget | null = inPlaceOutline
     ? (activeNoteTarget && outlineMatch.items[selected]
       ? { ...activeNoteTarget, line: headingLine?.(outlineMatch.items[selected]!.entry.blockIndex) ?? null }
       : activeNoteTarget ? { ...activeNoteTarget, line: null } : null)
     : effectiveMode === 'files'
       ? (results[selected] ? { ...results[selected]!.entry, line: null } : null)
-      : effectiveMode === 'content' && content.matches[selected]
-        ? { path: content.matches[selected]!.path, name: content.matches[selected]!.name, relativePath: content.matches[selected]!.relativePath, line: content.matches[selected]!.lines[0]?.lineNumber ?? null }
+      : effectiveMode === 'content' && contentRows[selected]
+        ? {
+          path: contentRows[selected]!.path,
+          name: contentRows[selected]!.name,
+          relativePath: contentRows[selected]!.relativePath,
+          line: contentRows[selected]!.lineNumber,
+        }
         : null;
   const previewKey = previewTarget ? `${previewTarget.path}\n${previewTarget.line ?? ''}` : '';
   const previews = useRef(new Map<string, { readonly value: PreviewValue; readonly at: number }>());
@@ -730,15 +872,16 @@ export function QuickOpen({
   /** How many matched, in this mode, out of how many there are to search. */
   const total = candidates.length.toLocaleString('en');
   const count = (value: number, more = false) => <b>{value.toLocaleString('en')}{more ? '+' : ''}</b>;
-  const lines = content.matches.reduce((sum, match) => sum + match.occurrences, 0);
   const tally = inPlaceOutline
     ? (outlineFiltering
       ? <>{count(outlineMatch.items.length)} of {outline.length.toLocaleString('en')}</>
       : <>{outline.length.toLocaleString('en')} {outline.length === 1 ? 'heading' : 'headings'}</>)
     : effectiveMode === 'content'
-      ? (terms.trim().length === 0 ? <>{total} notes</>
+      ? (stage1Query.length === 0 ? <>{total} notes</>
         : searching ? <>searching {total}…</>
-        : <>{count(lines)} {lines === 1 ? 'line' : 'lines'} in {count(content.matches.length, content.truncated)} {content.matches.length === 1 ? 'note' : 'notes'}</>)
+        : stage2Filter.length > 0
+          ? <>{count(contentRows.length)} of {allContentRows.length.toLocaleString('en')} {allContentRows.length === 1 ? 'line' : 'lines'}</>
+          : <>{count(contentRows.length, content.truncated || allContentRows.length > CONTENT_ROW_LIMIT)} {contentRows.length === 1 ? 'line' : 'lines'} in {count(shownFiles, content.truncated)} {shownFiles === 1 ? 'note' : 'notes'}</>)
       : effectiveMode === 'folders'
         ? (terms.trim().length === 0 ? <>{folders.length.toLocaleString('en')} folders</> : <>{count(folderResults.length)} of {folders.length.toLocaleString('en')}</>)
         : terms.trim().length === 0 ? <>{total} notes</>
@@ -842,6 +985,18 @@ export function QuickOpen({
               Whole vault
             </button>
           )}
+          {effectiveMode === 'content' && lockedRg !== null && (
+            <button
+              type="button"
+              className="quick-scope quick-rg-lock"
+              data-testid="quick-rg-lock"
+              title="Pinned ripgrep query — Backspace on empty or click to edit"
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={toggleStage2Lock}
+            >
+              rg: {lockedRg}
+            </button>
+          )}
           <input
             ref={inputRef}
             type="text"
@@ -855,10 +1010,12 @@ export function QuickOpen({
               : linking
                 ? 'Link to a note: type its name'
                 : effectiveMode === 'content'
-                  ? 'Find a line inside your notes'
+                  ? (lockedRg !== null
+                    ? "Filter lines & paths: 'exact  !exclude  ^start  end$"
+                    : "Search lines: word  'exact  !exclude  /regex/  -- filter")
                   : effectiveMode === 'folders'
                     ? 'Find a folder'
-                    : 'Find a note by name, or a line inside one'}
+                    : "Find a note: fuzzy, 'exact, !exclude, ^start, end$"}
             aria-label="Search notes"
             role="combobox"
             aria-expanded
@@ -873,6 +1030,37 @@ export function QuickOpen({
             onSelect={(event) => setCaret((event.target as HTMLInputElement).selectionStart ?? 0)}
             onKeyDown={onKeyDown}
           />
+          {effectiveMode === 'content' && (
+            <div className="quick-content-toggles" role="group" aria-label="Search options">
+              <button
+                type="button"
+                data-testid="quick-content-case"
+                className={contentFlags.caseSensitive ? 'quick-flag is-on' : 'quick-flag'}
+                aria-pressed={contentFlags.caseSensitive}
+                title={contentFlags.caseSensitive ? 'Match case (⌥C)' : 'Smart case: case-sensitive when uppercase (⌥C)'}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => toggleContentFlag('caseSensitive')}
+              >Aa</button>
+              <button
+                type="button"
+                data-testid="quick-content-word"
+                className={contentFlags.wholeWord ? 'quick-flag is-on' : 'quick-flag'}
+                aria-pressed={contentFlags.wholeWord}
+                title="Whole word (⌥W)"
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => toggleContentFlag('wholeWord')}
+              >ab</button>
+              <button
+                type="button"
+                data-testid="quick-content-regex"
+                className={contentFlags.regex ? 'quick-flag is-on' : 'quick-flag'}
+                aria-pressed={contentFlags.regex}
+                title="Regular expression (⌥R)"
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => toggleContentFlag('regex')}
+              >.*</button>
+            </div>
+          )}
           {/* How many matched, out of how many: the first question a search answers. */}
           <span className="quick-tally" data-testid="quick-tally" aria-live="polite">{tally}</span>
           {/* What is searched, a thing you point at. Tab from the box cycles it,
@@ -990,41 +1178,51 @@ export function QuickOpen({
               ))}
             {actionRows}
           </>) : effectiveMode === 'content' ? (
-            content.matches.length === 0
+            contentRows.length === 0
               ? (
                 <p className="quick-empty">
-                  {terms.trim().length === 0
-                    ? 'Type to search inside every note in this folder.'
-                    : searching
-                      ? 'Searching…'
-                      : content.timedOut
-                        ? 'That search took too long. Try a longer query.'
-                        : <>No note contains <b>{terms.trim()}</b>.</>}
+                  {stage1Query.length === 0
+                    ? 'Type to search lines across every note (supports multi-word, \'exact, !exclude, /regex/, -- filter).'
+                    : content.invalidPattern
+                      ? 'That regular expression does not parse.'
+                      : searching
+                        ? 'Searching…'
+                        : content.timedOut
+                          ? 'That search took too long. Try a longer query.'
+                          : stage2Filter.length > 0
+                            ? <>No matched line passes filter <b>{stage2Filter}</b>.</>
+                            : <>No note contains <b>{stage1Query}</b>.</>}
                 </p>
               )
-              : content.matches.map((match, index) => (
-                <button
-                  key={match.path}
-                  id={`quick-result-${index}`}
-                  type="button"
-                  role="option"
-                tabIndex={-1}
-                  aria-selected={index === selected}
-                  className={index === selected ? 'quick-result is-selected' : 'quick-result'}
-                  data-testid="quick-match"
-                  title={match.relativePath}
-                  onMouseMove={hoverRow(index)}
-                  onClick={() => chooseMatch(match)}
-                >
-                  <span className="quick-name">{stripExtension(match.name)}</span>
-                  <span className="quick-meta">{match.occurrences} {match.occurrences === 1 ? 'line' : 'lines'}</span>
-                  <span className="quick-lines">
-                  {match.lines.map((line) => {
-                    // Read as the page reads it: escaped paths in their own letters, links by their words, a table by its cells.
-                    const shown = readableHit(line.line, line.column, line.length);
-                    return (
-                      <span className="quick-line" key={line.lineNumber}>
-                        <span className="quick-line-number">{line.lineNumber}</span>
+              : contentRows.map((row, index) => {
+                const shown = readableHit(row.line, row.column, row.length);
+                return (
+                  <button
+                    key={row.key}
+                    id={`quick-result-${index}`}
+                    type="button"
+                    role="option"
+                    tabIndex={-1}
+                    aria-selected={index === selected}
+                    className={index === selected ? 'quick-result quick-match-row is-selected' : 'quick-result quick-match-row'}
+                    data-testid="quick-match"
+                    data-line={row.lineNumber}
+                    title={`${row.relativePath}:${row.lineNumber}`}
+                    onMouseMove={hoverRow(index)}
+                    onClick={() => chooseMatch(row)}
+                  >
+                    <span className="quick-name quick-match-head">
+                      <span className="quick-match-file">
+                        {stage2Filter.length > 0
+                          ? <Highlighted text={stripExtension(row.name)} query={stage2Filter} />
+                          : stripExtension(row.name)}
+                      </span>
+                      <span className="quick-match-loc">:{row.lineNumber}</span>
+                    </span>
+                    <span className="quick-meta quick-match-path" title={row.relativePath}>{pathTail(row.relativePath)}</span>
+                    <span className="quick-lines">
+                      <span className="quick-line">
+                        <span className="quick-line-number">{row.lineNumber}</span>
                         <span className="quick-line-text">
                           {shown.at < 0 ? shown.text : (
                             <>
@@ -1035,12 +1233,10 @@ export function QuickOpen({
                           )}
                         </span>
                       </span>
-                    );
-                  })}
-                  </span>
-                  <span className="quick-path" title={match.relativePath}>{pathTail(match.relativePath)}</span>
-                </button>
-              ))
+                    </span>
+                  </button>
+                );
+              })
           ) : (<>
             {noticeRow}
             {results.length === 0 && actionRows === null
@@ -1110,7 +1306,7 @@ export function QuickOpen({
           </div>
         )}
         {previewShown && (previewTarget
-          ? <QuickPreview target={previewTarget} value={previewValue} query={inPlaceOutline ? (outlineMatch.items[selected]?.entry.text ?? '') : effectiveMode === 'content' ? terms : ''} view={previewView} />
+          ? <QuickPreview target={previewTarget} value={previewValue} query={inPlaceOutline ? (outlineMatch.items[selected]?.entry.text ?? '') : effectiveMode === 'content' ? stage1Query : ''} view={previewView} />
           : (
             <aside className="quick-preview is-blank" data-testid="quick-preview">
               <p className="quick-preview-empty">
@@ -1149,11 +1345,21 @@ export function QuickOpen({
             <span><kbd>tab</kbd> {QUICK_TAB_LABELS[QUICK_TABS[(QUICK_TABS.indexOf(effectiveMode) + 1) % QUICK_TABS.length]].toLowerCase()}</span>
           )}
           {completions.candidates.length > 0 && <span><kbd>tab</kbd> finish this</span>}
-          {scope.length > 0 && <span><kbd>⌫</kbd> leave the folder</span>}
+          {effectiveMode === 'content' && lockedRg === null && allContentRows.length > 0 && (
+            <span><kbd>⌃G</kbd> filter hits</span>
+          )}
+          {effectiveMode === 'content' && lockedRg !== null && (
+            <span><kbd>⌫</kbd> edit rg</span>
+          )}
+          {scope.length > 0 && lockedRg === null && <span><kbd>⌫</kbd> leave the folder</span>}
           {previewShown && <span><kbd>⌥E</kbd> {previewView === 'source' ? 'rendered' : 'source'}</span>}
-          <span className="sheet-foot-end"><SheetWidthHint control={sheet} /><span><kbd>esc</kbd> close</span></span>
-          {effectiveMode === 'content' && content.truncated && (
-            <span className="quick-truncated">Showing the first {content.matches.length}.</span>
+          <span className="sheet-foot-end">
+            {effectiveMode === 'content' && content.engine === 'rg' && <span className="quick-engine-tag" title="Powered by native ripgrep">rg</span>}
+            <SheetWidthHint control={sheet} />
+            <span><kbd>esc</kbd> close</span>
+          </span>
+          {effectiveMode === 'content' && (content.truncated || allContentRows.length > CONTENT_ROW_LIMIT) && (
+            <span className="quick-truncated">Showing the first {contentRows.length}.</span>
           )}
           {effectiveMode === 'files' && truncated && (
             <span className="quick-truncated">

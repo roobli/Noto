@@ -163,8 +163,15 @@ export function registerWorkspaceHandlers(deps: {
 
   register(WORKSPACE_CHANNELS.searchContent, isWorkspaceContentRequestV1,
     (request: WorkspaceContentRequestV1) => deps.session.searchContent(request.query, {
-      caseSensitive: request.caseSensitive, wholeWord: request.wholeWord, regex: request.regex,
-    }, request.scope));
+      caseSensitive: request.caseSensitive,
+      wholeWord: request.wholeWord,
+      regex: request.regex,
+      ...(request.smartCase !== undefined ? { smartCase: request.smartCase } : {}),
+      ...(request.extended !== undefined ? { extended: request.extended } : {}),
+    }, request.scope, {
+      ...(request.maxPerFile !== undefined ? { maxPerFile: request.maxPerFile } : {}),
+      ...(request.maxFiles !== undefined ? { maxFiles: request.maxFiles } : {}),
+    }));
 
   register(WORKSPACE_CHANNELS.tagIndex, isWorkspaceRequestV1,
     () => deps.session.tagIndex());

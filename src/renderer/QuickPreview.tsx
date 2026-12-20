@@ -126,7 +126,20 @@ export function QuickPreview({ target, value, query, view }: {
   readonly query: string;
   readonly view: QuickOpenPreviewV1;
 }) {
-  const words = useMemo(() => query.trim().split(/\s+/).filter((word) => word.length > 0 && !/^(type|scope):/i.test(word)), [query]);
+  const words = useMemo(() => query
+    .trim()
+    .split(/\s+/)
+    .filter((word) => word.length > 0 && word !== '|' && word !== '--' && !/^(type|scope):/i.test(word) && !word.startsWith('!'))
+    .map((word) => {
+      let clean = word;
+      if (clean.startsWith("'")) clean = clean.slice(1);
+      if (clean.startsWith('"') && clean.endsWith('"') && clean.length >= 2) clean = clean.slice(1, -1);
+      if (clean.startsWith('/') && clean.endsWith('/') && clean.length >= 3) return '';
+      if (clean.startsWith('^')) clean = clean.slice(1);
+      if (clean.endsWith('$')) clean = clean.slice(0, -1);
+      return clean;
+    })
+    .filter((word) => word.length > 0), [query]);
   const title = target.name.replace(/\.(md|markdown|mdown|mkd|txt)$/i, '');
   return (
     <aside className="quick-preview" data-testid="quick-preview" data-view={view} aria-label={`Preview of ${title}`}>

@@ -7,10 +7,13 @@
  * 7,066 notes and 82.5 MB take about 1.3 seconds cold and 274 ms warm.
  */
 
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import { PLAIN_FLAGS, patternFor } from '../../src/shared/search/pattern';
 import { describe, expect, it } from 'vitest';
 import {
-  matchesIn, searchContent, MAX_PER_FILE,
+  matchesIn, resolveRipgrepBinary, searchContent, MAX_PER_FILE,
 } from '../../src/main/workspace/content-search';
 import type { WorkspaceIndexEntryV1 } from '../../src/shared/workspace/v1/contracts';
 
@@ -160,5 +163,71 @@ describe('the three switches', () => {
     const reply = await searchContent([entry('a.md')], '(', on({ regex: true }), { read: async () => 'text' });
     expect(reply.invalidPattern).toBe(true);
     expect(reply.scanned).toBe(0);
+  });
+});
+
+describe('extended multi-term search and native ripgrep backend', () => {
+  it('supports smart-case, multi-term AND, exact quote, inline regex and !exclude in Node fallback', async () => {
+    const files: Record<string, string> = {
+      'works/deploy.md': 'Use Docker compose for ES cluster v2\nAnother line\n',
+      'works/lower.md': 'use docker compose for es cluster v2\n',
+      'archive/old.md': 'Use Docker compose for ES cluster v2\n',
+    };
+    const reply = await searchContent(
+      Object.keys(files).map(entry),
+      "Docker 'cluster !archive /v\\d+/",
+      { ...PLAIN_FLAGS, smartCase: true, extended: true },
+      { read: async (filePath: string) => files[filePath.replace('/vault/', '')] },
+    );
+    expect(reply.matches.map((m) => m.relativePath)).toEqual(['works/deploy.md']);
+  });
+
+  it('scans past maxFiles before ranking so deep top matches are not silently dropped', async () => {
+    const files: Record<string, string> = {};
+    for (let i = 0; i < 8; i += 1) files[`shallow_${i}.md`] = 'term once\n';
+    files['deep/winner.md'] = 'term\nterm\nterm\nterm\nterm\n';
+    const reply = await search(files, 'term', { maxFiles: 3 });
+    expect(reply.truncated).toBe(true);
+    expect(reply.matches).toHaveLength(3);
+    expect(reply.matches[0]?.relativePath).toBe('deep/winner.md');
+  });
+
+  it('runs native ripgrep when available with accurate CJK UTF-16 columns and line-level limits', async () => {
+    const rgBin = resolveRipgrepBinary();
+    if (!rgBin) return;
+
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'noto-rg-test-'));
+    try {
+      await mkdir(path.join(dir, 'works'), { recursive: true });
+      await mkdir(path.join(dir, 'archive'), { recursive: true });
+      await writeFile(
+        path.join(dir, 'works', 'cjk.md'),
+        '第一行包含 向量检索 和 Docker\n第二行包含 向量检索 和 ES\n第三行包含 向量检索 测试\n第四行包含 向量检索 更多\n',
+        'utf8',
+      );
+      await writeFile(path.join(dir, 'archive', 'old.md'), '旧文档 向量检索\n', 'utf8');
+
+      const entries: WorkspaceIndexEntryV1[] = [
+        { path: path.join(dir, 'works', 'cjk.md'), name: 'cjk.md', relativePath: 'works/cjk.md' },
+        { path: path.join(dir, 'archive', 'old.md'), name: 'old.md', relativePath: 'archive/old.md' },
+      ];
+
+      const reply = await searchContent(
+        entries,
+        "'向量检索 !archive",
+        { ...PLAIN_FLAGS, smartCase: true, extended: true },
+        { rootDir: dir, maxPerFile: 50, maxFiles: 200 },
+      );
+
+      expect(reply.engine).toBe('rg');
+      expect(reply.matches).toHaveLength(1);
+      expect(reply.matches[0]?.relativePath).toBe('works/cjk.md');
+      expect(reply.matches[0]?.lines).toHaveLength(4);
+      const firstLine = reply.matches[0]!.lines[0]!;
+      // Exact UTF-16 column check (not UTF-8 byte offset!).
+      expect(firstLine.line.slice(firstLine.column, firstLine.column + firstLine.length)).toBe('向量检索');
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });

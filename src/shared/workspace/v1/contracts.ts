@@ -765,6 +765,14 @@ export interface WorkspaceContentRequestV1 extends WorkspaceRequestV1 {
   readonly caseSensitive: boolean;
   readonly wholeWord: boolean;
   readonly regex: boolean;
+  /** Optional: smart-case (case-sensitive only when the query contains uppercase). */
+  readonly smartCase?: boolean;
+  /** Optional: extended query syntax (`'exact`, `!exclude`, `^`, `$`, `/regex/`, multi-term AND). */
+  readonly extended?: boolean;
+  /** Optional: max matched lines kept per file (defaults to 3; higher for line-level `:Rg` view). */
+  readonly maxPerFile?: number;
+  /** Optional: max files returned (defaults to 60; higher for line-level `:Rg` view). */
+  readonly maxFiles?: number;
 }
 
 export interface WorkspaceContentReplyV1 {
@@ -778,6 +786,8 @@ export interface WorkspaceContentReplyV1 {
   readonly timedOut: boolean;
   /** True when the query was an expression that does not parse; nothing was searched. */
   readonly invalidPattern: boolean;
+  /** Backend that answered this search (`'rg'` or `'node'`). */
+  readonly engine?: 'rg' | 'node';
 }
 
 /** The longest a query may be. Past this it is not a search, it is a paste. */

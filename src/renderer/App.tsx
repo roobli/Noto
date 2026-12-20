@@ -10,7 +10,9 @@
 import { fromLf } from '../shared/markdown/v3/line-endings';
 import { sourceModeText } from './source-mode-text';
 import { CommandPalette } from './CommandPalette';
-import { PLAIN_FLAGS, type SearchFlags } from '../shared/search/pattern';
+import { PLAIN_FLAGS } from '../shared/search/pattern';
+import type { ContentSearchFlags } from '../shared/search/content-query';
+import { blockAtLine } from './source-lines';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import type {
   FileTruthOpenReplyV1,
@@ -873,7 +875,7 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
   const followWikiLinkRef = useRef<(target: string) => void>(() => {});
   const followLinkRef = useRef<(href: string) => void>(() => {});
   /** A content-search query waiting for its document to arrive. */
-  const pendingMatchRef = useRef<string | null>(null);
+  const pendingMatchRef = useRef<{ readonly path: string; readonly query: string; readonly line?: number | null } | null>(null);
   const ensureFileIndexRef = useRef<() => Promise<void>>(async () => {});
   const openPathRef = useRef<(filePath: string, from?: string | null) => Promise<void>>(async () => {});
   const refreshRecentFoldersRef = useRef<() => void>(() => {});
@@ -1760,6 +1762,17 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
     if (active) {
       editorDirtyRef.current = active.dirty;
       cleanStateRef.current = active.cleanState;
+    }
+    const pending = pendingMatchRef.current;
+    const editor = editorRef.current;
+    if (pending && editor && active?.opened.path === pending.path) {
+      pendingMatchRef.current = null;
+      if (typeof pending.line === 'number' && pending.line >= 1) {
+        editor.focusBlock(blockAtLine(editor.getMarkdown(), pending.line), { at: 0.3 });
+      }
+      if (pending.query.length > 0) {
+        setFind((current) => ({ open: true, replace: false, query: pending.query, seed: (current.seed ?? 0) + 1 }));
+      }
     }
   }, [activeId, docs, active]);
 
@@ -2696,9 +2709,24 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
     }));
   }, [settings.fileTags]);
 
-  const searchContent = useCallback(async (query: string, flags: SearchFlags = PLAIN_FLAGS, scope = '') => {
+  const searchContent = useCallback(async (
+    query: string,
+    flags: ContentSearchFlags = PLAIN_FLAGS,
+    scope = '',
+    limits: { readonly maxPerFile?: number; readonly maxFiles?: number } = {},
+  ) => {
     const result = await window.notoWorkspace.searchContent({
-      version: 1, requestId: rid('search-content'), query, scope, ...flags,
+      version: 1,
+      requestId: rid('search-content'),
+      query,
+      scope,
+      caseSensitive: flags.caseSensitive,
+      wholeWord: flags.wholeWord,
+      regex: flags.regex,
+      ...(flags.smartCase !== undefined ? { smartCase: flags.smartCase } : {}),
+      ...(flags.extended !== undefined ? { extended: flags.extended } : {}),
+      ...(limits.maxPerFile !== undefined ? { maxPerFile: limits.maxPerFile } : {}),
+      ...(limits.maxFiles !== undefined ? { maxFiles: limits.maxFiles } : {}),
     });
     return result.ok
       ? {
@@ -2706,6 +2734,7 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
         truncated: result.value.truncated,
         timedOut: result.value.timedOut,
         invalidPattern: result.value.invalidPattern,
+        engine: result.value.engine,
       }
       : null;
   }, []);
@@ -2713,23 +2742,33 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
   /**
    * Open a note at what was found in it.
    *
-   * The editor's own find is reused rather than a second way of locating text:
-   * it already highlights every occurrence and scrolls the first into view, and
-   * two mechanisms for "show me this string" would eventually disagree. It runs
-   * after the document has actually been adopted, since searching a document
-   * that has not arrived finds nothing.
+   * When a 1-based `lineNumber` is supplied (from `:Rg` line-level results or
+   * a clicked sidebar line), the editor jumps straight to the block containing
+   * that line first, then opens the find bar so the match on that line is
+   * highlighted and active. Works equally when the target note is newly opened,
+   * in a background tab, or already in front.
    */
-  const openMatch = useCallback((filePath: string, query: string) => {
-    // Recorded before the open, not after it. The document is adopted through
-    // an event rather than through the reply, so the editor can be mounted and
-    // asking for a pending query before the promise this awaits has settled.
-    // Settled first, so staying on the note does not leave the match waiting for the next open.
+  const openMatch = useCallback((filePath: string, query: string, lineNumber?: number | null) => {
+    // Already active in front: jump right away on the next frame (after Quick Open closes).
+    const currentPath = active?.opened.path ?? null;
+    if (currentPath === filePath && editorRef.current) {
+      const editor = editorRef.current;
+      requestAnimationFrame(() => {
+        if (typeof lineNumber === 'number' && lineNumber >= 1) {
+          editor.focusBlock(blockAtLine(editor.getMarkdown(), lineNumber), { at: 0.3 });
+        }
+        if (query.length > 0) {
+          setFind((current) => ({ open: true, replace: false, query, seed: (current.seed ?? 0) + 1 }));
+        }
+      });
+      return;
+    }
     void leaveNoteInFrontRef.current(filePath).then((leave) => {
       if (!leave) return;
-      pendingMatchRef.current = query;
+      pendingMatchRef.current = { path: filePath, query, line: lineNumber ?? null };
       void openPath(filePath);
     });
-  }, [openPath]);
+  }, [active?.opened.path, openPath]);
 
   /** The link text for a note, relative to the one being edited. */
   const insertWikiLink = useCallback((entry: WorkspaceIndexEntryV1, atTrigger = false) => {
@@ -4194,8 +4233,15 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
                     // the reader what they searched for rather than the top of
                     // a file they now have to scan by eye.
                     const pending = pendingMatchRef.current;
-                    pendingMatchRef.current = null;
-                    if (pending) setFind({ open: true, replace: false, query: pending });
+                    if (pending && pending.path === doc.opened.path) {
+                      pendingMatchRef.current = null;
+                      if (typeof pending.line === 'number' && pending.line >= 1) {
+                        editor.focusBlock(blockAtLine(editor.getMarkdown(), pending.line), { at: 0.3 });
+                      }
+                      if (pending.query.length > 0) {
+                        setFind((current) => ({ open: true, replace: false, query: pending.query, seed: (current.seed ?? 0) + 1 }));
+                      }
+                    }
                   }
                 }}
                 onTeardown={(editor) => {
@@ -4356,7 +4402,7 @@ function NotoWorkspace({ platform }: { platform: NotoPlatform }) {
         disabledShortcuts={settings.disabledShortcuts}
         mode={quickOpen.mode}
         onMode={(mode) => setQuickOpen({ open: true, mode })}
-        onSearchContent={(query, scope) => searchContent(query, PLAIN_FLAGS, scope)}
+        onSearchContent={(query, scope, flags, limits) => searchContent(query, flags ?? PLAIN_FLAGS, scope, limits)}
         onOpenMatch={openMatch}
         sheet={sheetWidth}
         entries={fileIndex.entries}

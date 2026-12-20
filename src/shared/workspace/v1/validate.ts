@@ -1175,14 +1175,26 @@ export const isWorkspaceRevealResultV1 = (
   value: unknown, id: string,
 ): value is WorkspaceResultV1<WorkspaceRevealReplyV1> => isResult(value, id, isWorkspaceRevealReplyV1);
 
+const CONTENT_REQUEST_KEYS = [
+  'version', 'requestId', 'query', 'scope', 'caseSensitive', 'wholeWord', 'regex',
+  'smartCase', 'extended', 'maxPerFile', 'maxFiles',
+] as const;
+
 export function isWorkspaceContentRequestV1(value: unknown): value is WorkspaceContentRequestV1 {
-  return record(value)
-    && exact(value, ['version', 'requestId', 'query', 'scope', 'caseSensitive', 'wholeWord', 'regex'])
-    && value.version === 1
+  if (!record(value)) return false;
+  const keys = Object.keys(value);
+  if (!keys.every((key) => (CONTENT_REQUEST_KEYS as readonly string[]).includes(key))) return false;
+  return value.version === 1
     && typeof value.requestId === 'string' && requestId.test(value.requestId)
     && typeof value.query === 'string' && value.query.length <= MAX_CONTENT_QUERY
     && typeof value.caseSensitive === 'boolean' && typeof value.wholeWord === 'boolean'
     && typeof value.regex === 'boolean'
+    && (value.smartCase === undefined || typeof value.smartCase === 'boolean')
+    && (value.extended === undefined || typeof value.extended === 'boolean')
+    && (value.maxPerFile === undefined
+      || (typeof value.maxPerFile === 'number' && Number.isSafeInteger(value.maxPerFile) && value.maxPerFile >= 1 && value.maxPerFile <= 500))
+    && (value.maxFiles === undefined
+      || (typeof value.maxFiles === 'number' && Number.isSafeInteger(value.maxFiles) && value.maxFiles >= 1 && value.maxFiles <= 1000))
     && typeof value.scope === 'string' && value.scope.length <= 1024 && !value.scope.startsWith('/');
 }
 
@@ -1201,12 +1213,17 @@ function isContentMatchV1(value: unknown): value is WorkspaceContentMatchV1 {
     && Array.isArray(value.lines) && value.lines.every(isContentLineV1);
 }
 
+const CONTENT_REPLY_KEYS = ['version', 'matches', 'scanned', 'truncated', 'timedOut', 'invalidPattern', 'engine'] as const;
+
 export function isWorkspaceContentReplyV1(value: unknown): value is WorkspaceContentReplyV1 {
-  return record(value) && exact(value, ['version', 'matches', 'scanned', 'truncated', 'timedOut', 'invalidPattern'])
-    && value.version === 1
+  if (!record(value)) return false;
+  const keys = Object.keys(value);
+  if (!keys.every((key) => (CONTENT_REPLY_KEYS as readonly string[]).includes(key))) return false;
+  return value.version === 1
     && Number.isSafeInteger(value.scanned)
     && typeof value.truncated === 'boolean' && typeof value.timedOut === 'boolean'
     && typeof value.invalidPattern === 'boolean'
+    && (value.engine === undefined || value.engine === 'rg' || value.engine === 'node')
     && Array.isArray(value.matches) && value.matches.every(isContentMatchV1);
 }
 

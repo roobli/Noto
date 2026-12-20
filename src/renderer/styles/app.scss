@@ -3522,6 +3522,57 @@ strong.is-gone { color: var(--muted); font-weight: inherit; text-decoration: lin
   &:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 }
 
+/* Content-mode search switches (`Aa`, `ab`, `.*`) inline beside the tally. */
+.quick-content-toggles {
+  display: inline-flex;
+  flex: 0 0 auto;
+  gap: 2px;
+  align-items: center;
+}
+
+.quick-flag {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 24px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  padding: 0 5px;
+  color: var(--muted);
+  font: 500 11px/1 tokens.$mono;
+  cursor: pointer;
+
+  &:hover {
+    background: var(--panel);
+    color: var(--ink);
+  }
+  &.is-on {
+    border-color: color-mix(in srgb, var(--accent) 45%, var(--hairline));
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+    color: var(--accent);
+  }
+  &:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+}
+
+.quick-rg-lock {
+  font-family: tokens.$mono;
+  font-size: 12px;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+}
+
+.quick-engine-tag {
+  padding: 1px 5px;
+  border: 1px solid var(--hairline);
+  border-radius: 4px;
+  color: var(--muted);
+  font: 500 10px/1.3 tokens.$mono;
+  letter-spacing: 0.02em;
+}
+
 /* The folder the search is narrowed to, which is left by pressing it or by
    backspacing out of an empty box. */
 .quick-scope.is-whole { background: none; border: 1px dashed var(--line-strong); color: var(--muted); }
@@ -3681,6 +3732,42 @@ strong.is-gone { color: var(--muted); font-weight: inherit; text-decoration: lin
      4.3:1 on the selected row by day, and these are letters to be read. */
   color: color-mix(in srgb, var(--accent) 85%, var(--ink-strong));
   font-weight: 600;
+}
+
+/* A line-level `:Rg` content match row: `file:line` + path on the top line, matched text snippet below. */
+.quick-match-row {
+  min-height: 44px;
+  padding-top: 6px;
+  padding-bottom: 6px;
+
+  .quick-lines { margin-top: 3px; }
+}
+
+.quick-match-head {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0;
+  min-width: 0;
+}
+
+.quick-match-file {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.quick-match-loc {
+  flex: 0 0 auto;
+  color: var(--muted);
+  font: 400 11px/18px tokens.$mono;
+  font-variant-numeric: tabular-nums;
+}
+
+.quick-match-path {
+  max-width: 45%;
+  overflow: hidden;
+  font-family: tokens.$ui;
+  text-overflow: ellipsis;
 }
 
 /* A content match shows the lines it found, on a gutter of their numbers,

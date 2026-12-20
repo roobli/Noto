@@ -13,7 +13,6 @@
 
 import { GraphCache, linksForNote } from './note-graph';
 import { buildTagIndex, notesForTag, type TagIndex } from './tag-index';
-import type { SearchFlags } from '../../shared/search/pattern';
 import path from 'node:path';
 import { access, cp, lstat, mkdir, open as openFile, readFile, readdir, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
@@ -110,6 +109,7 @@ import { addAgent, agentList, folderSensitivity, noteSensitivity, privacyMarks, 
 import { VaultWatcher, classifyTouched, inspectTouched } from './vault-watcher';
 import { gitBlockDiff } from './git-blocks';
 import type { WorkspaceGitBlocksV1 } from '../../shared/workspace/v1/contracts';
+import type { ContentSearchFlags } from '../../shared/search/content-query';
 import { searchContent } from './content-search';
 
 const MARKDOWN_FILTERS = [
@@ -1751,12 +1751,20 @@ export class WorkspaceSession {
    * Scans the same index quick open ranks, so the two agree about which files
    * exist and neither can find something the other cannot.
    */
-  async searchContent(query: string, flags: SearchFlags, scope = ''): Promise<WorkspaceContentReplyV1> {
+  async searchContent(
+    query: string,
+    flags: ContentSearchFlags,
+    scope = '',
+    limits: { readonly maxPerFile?: number; readonly maxFiles?: number } = {},
+  ): Promise<WorkspaceContentReplyV1> {
     const index = await this.fileIndex();
     const within = scope.length === 0
       ? index.entries
       : index.entries.filter((entry) => entry.relativePath.startsWith(`${scope}/`));
-    return searchContent(within, query, flags);
+    return searchContent(within, query, flags, {
+      ...(this.folderRoot ? { rootDir: this.folderRoot, scope } : {}),
+      ...limits,
+    });
   }
 
   /** Entries inside a directory of the chosen folder. */

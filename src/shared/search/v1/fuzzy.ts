@@ -1,27 +1,41 @@
 /**
- * Fuzzy matching and ranking for quick open.
+ * Fuzzy and fzf-extended matching and ranking for quick open.
  *
- * An fzf-shaped subsequence scorer: it rewards consecutive runs, word
- * boundaries, camelCase humps and an exact prefix, and lightly penalises a wide
- * match span and a long tail. Ported from the author's `fuzzy-search` Typora
- * plugin, whose weightings are the ones his muscle memory is tuned to.
+ * Combines an fzf-shaped subsequence scorer (with the author's tuned
+ * weightings for consecutive runs, word boundaries, camelCase humps and
+ * prefixes) with fzf extended-search syntax and smart-case:
+ *
+ *   word          fuzzy subsequence (default)
+ *   'word         exact contiguous substring (disables fuzzy)
+ *   ^word         prefix exact match
+ *   word$         suffix exact match (matches full name or stem without ext)
+ *   ^word$        exact whole match
+ *   !word / !'w   inverse exact match (exclude)
+ *   !^w / !w$     inverse prefix / suffix match
+ *   a | b         OR between space-delimited clauses
+ *   Smart-case:   all-lowercase terms ignore case; any uppercase letter makes
+ *                 that term case-sensitive.
  *
  * Pure, and deliberately in shared code rather than in main: ranking happens in
  * the renderer on every keystroke, and a round trip per character is the one
  * thing that would make a search box feel slow. Main sends the index once and
  * the renderer does the arithmetic.
  *
- * Matching is a code-unit subsequence over lowercased text, which is CJK safe
- * as it stands: Han characters are in the BMP and are unaffected by case
- * folding, so a query in Chinese matches the same way one in English does.
+ * Matching is a code-unit pass over text, which is CJK safe as it stands: Han
+ * characters are in the BMP and are unaffected by case folding, so a query in
+ * Chinese matches the same way one in English does.
  */
 
-/** Everything a candidate offers the scorer, all pre-lowercased. */
+/** Everything a candidate offers the scorer, pre-lowercased plus optional raw case for smart-case. */
 export interface ScoreKeys {
-  /** The file's own name. */
+  /** The file's own name (lowercased). */
   readonly nameKey: string;
-  /** Its path relative to the workspace root. */
+  /** Its path relative to the workspace root (lowercased). */
   readonly pathKey: string;
+  /** Original-case name for smart-case matching. Falls back to `nameKey`. */
+  readonly rawName?: string;
+  /** Original-case relative path for smart-case matching. Falls back to `pathKey`. */
+  readonly rawPath?: string;
 }
 
 export interface ScoreOptions {
@@ -31,23 +45,108 @@ export interface ScoreOptions {
   readonly frecencyBoost: number;
 }
 
+export type FzfTermKind = 'fuzzy' | 'exact' | 'prefix' | 'suffix' | 'equal';
+
+export interface FzfTerm {
+  readonly kind: FzfTermKind;
+  readonly value: string;
+  readonly lowerValue: string;
+  readonly negated: boolean;
+  readonly caseSensitive: boolean;
+}
+
 /** Scored so that a miss is unmistakable rather than merely low. */
 export const NO_MATCH = Number.NEGATIVE_INFINITY;
 
-export function fuzzyScore(text: string, query: string): number {
-  const lowerText = text.toLowerCase();
-  const lowerQuery = query.toLowerCase();
-  if (lowerQuery.length === 0) return 0;
+const NOTE_EXT = /\.(md|markdown|mdown|mkd|txt)$/i;
+const BOUNDARY = /[\\/\-_.\s]/;
+
+export const hasUppercase = (text: string): boolean => text !== text.toLowerCase();
+
+function stripNoteExt(text: string): string {
+  return text.replace(NOTE_EXT, '');
+}
+
+/** Parse one whitespace-delimited fzf extended-search token, or null if modifier-only. */
+export function parseFzfToken(raw: string): FzfTerm | null {
+  if (raw.length === 0) return null;
+  let rest = raw;
+  let negated = false;
+  if (rest.startsWith('!')) {
+    negated = true;
+    rest = rest.slice(1);
+    if (rest.length === 0) return null;
+  }
+
+  let kind: FzfTermKind = negated ? 'exact' : 'fuzzy';
+  let value = rest;
+
+  if (rest.startsWith("'")) {
+    kind = 'exact';
+    value = rest.slice(1);
+  } else if (rest.startsWith('^') && rest.endsWith('$') && rest.length >= 2) {
+    kind = 'equal';
+    value = rest.slice(1, -1);
+  } else if (rest.startsWith('^')) {
+    kind = 'prefix';
+    value = rest.slice(1);
+  } else if (rest.endsWith('$')) {
+    kind = 'suffix';
+    value = rest.slice(0, -1);
+  }
+
+  if (value.length === 0) return null;
+  return {
+    kind,
+    value,
+    lowerValue: value.toLowerCase(),
+    negated,
+    caseSensitive: hasUppercase(value),
+  };
+}
+
+/**
+ * Parse a query into OR-separated clauses of AND-combined `FzfTerm`s.
+ *
+ * `|` must be whitespace-delimited (as in fzf) so it does not collide with
+ * punctuation inside a token.
+ */
+export function parseFzfQuery(query: string): readonly (readonly FzfTerm[])[] {
+  const tokens = queryTokens(query);
+  if (tokens.length === 0) return [];
+  const clauses: FzfTerm[][] = [[]];
+  for (const token of tokens) {
+    if (token === '|') {
+      if (clauses[clauses.length - 1]!.length > 0) clauses.push([]);
+      continue;
+    }
+    const parsed = parseFzfToken(token);
+    if (parsed !== null) clauses[clauses.length - 1]!.push(parsed);
+  }
+  return clauses.filter((clause) => clause.length > 0);
+}
+
+/** Whether the query uses any explicit fzf syntax (`'`, `!`, `^`, `$`, `|`). */
+export function hasFzfOperators(query: string): boolean {
+  return queryTokens(query).some((token) => (
+    token === '|' || token.startsWith("'") || token.startsWith('!') || token.startsWith('^') || token.endsWith('$')
+  ));
+}
+
+export function fuzzyScore(text: string, query: string, caseSensitive = false): number {
+  const haystack = caseSensitive ? text : text.toLowerCase();
+  const needle = caseSensitive ? query : query.toLowerCase();
+  if (needle.length === 0) return 0;
 
   const positions: number[] = [];
   let queryIndex = 0;
-  for (let index = 0; index < lowerText.length && queryIndex < lowerQuery.length; index += 1) {
-    if (lowerText[index] === lowerQuery[queryIndex]) {
+  for (let index = 0; index < haystack.length && queryIndex < needle.length; index += 1) {
+    if (haystack[index] === needle[queryIndex]) {
       positions.push(index);
       queryIndex += 1;
     }
   }
-  if (queryIndex < lowerQuery.length) return NO_MATCH;
+  if (queryIndex < needle.length) return NO_MATCH;
 
   let score = 100;
   let previous = -2;
@@ -60,8 +159,8 @@ export function fuzzyScore(text: string, query: string): number {
     } else {
       run = 0;
     }
-    const before = position > 0 ? lowerText[position - 1] : '';
-    if (position === 0 || /[\\/\-_.\s]/.test(before)) score += 10;
+    const before = position > 0 ? haystack[position - 1] : '';
+    if (position === 0 || BOUNDARY.test(before)) score += 10;
     // A camelCase hump: a capital following a lower case letter reads as the
     // start of a word even without a separator.
     if (position > 0
@@ -73,12 +172,84 @@ export function fuzzyScore(text: string, query: string): number {
     previous = position;
   }
 
-  if (lowerText.startsWith(lowerQuery)) score += 20;
+  if (haystack.startsWith(needle)) score += 20;
 
-  const span = positions[positions.length - 1] - positions[0] + 1;
+  const span = positions[positions.length - 1]! - positions[0]! + 1;
   score -= span * 0.4;
-  score -= (lowerText.length - lowerQuery.length) * 0.1;
+  score -= (haystack.length - needle.length) * 0.1;
   return score;
+}
+
+/** Score a contiguous exact match at `at` on the same scale as `fuzzyScore`. */
+function scoreContiguous(rawText: string, haystack: string, needle: string, at: number): number {
+  let score = 100;
+  // Same consecutive-run bonus as `fuzzyScore`: sum_{k=1}^{n-1} 6*k.
+  for (let offset = 0; offset < needle.length; offset += 1) {
+    const position = at + offset;
+    if (offset > 0) score += offset * 6;
+    const before = position > 0 ? haystack[position - 1] : '';
+    if (position === 0 || BOUNDARY.test(before)) score += 10;
+    if (position > 0
+      && rawText[position] !== rawText[position]!.toLowerCase()
+      && rawText[position - 1] === rawText[position - 1]!.toLowerCase()) {
+      score += 8;
+    }
+    if (position === 0) score += 12;
+  }
+  if (at === 0) score += 20;
+  score -= needle.length * 0.4;
+  score -= (haystack.length - needle.length) * 0.1;
+  return score;
+}
+
+/** Find the best contiguous occurrence of `needle` in `haystack`, preferring a word boundary. */
+function bestExactIndex(haystack: string, needle: string): number {
+  let first = -1;
+  for (let at = haystack.indexOf(needle); at >= 0; at = haystack.indexOf(needle, at + 1)) {
+    if (first < 0) first = at;
+    if (at === 0 || BOUNDARY.test(haystack[at - 1]!)) return at;
+  }
+  return first;
+}
+
+/** Score one `FzfTerm` against a single string (ignoring `negated`). */
+function scoreTextForTerm(rawText: string, lowerText: string, term: FzfTerm): number {
+  const haystack = term.caseSensitive ? rawText : lowerText;
+  const needle = term.caseSensitive ? term.value : term.lowerValue;
+  if (needle.length === 0) return 0;
+
+  switch (term.kind) {
+    case 'fuzzy':
+      return fuzzyScore(term.caseSensitive ? rawText : lowerText, needle, term.caseSensitive);
+    case 'exact': {
+      const at = bestExactIndex(haystack, needle);
+      return at < 0 ? NO_MATCH : scoreContiguous(rawText, haystack, needle, at);
+    }
+    case 'prefix':
+      return haystack.startsWith(needle) ? scoreContiguous(rawText, haystack, needle, 0) + 15 : NO_MATCH;
+    case 'suffix': {
+      if (haystack.endsWith(needle)) {
+        return scoreContiguous(rawText, haystack, needle, haystack.length - needle.length) + 15;
+      }
+      if (!needle.includes('.')) {
+        const stem = stripNoteExt(haystack);
+        if (stem.length !== haystack.length && stem.endsWith(needle)) {
+          return scoreContiguous(rawText, haystack, needle, stem.length - needle.length) + 12;
+        }
+      }
+      return NO_MATCH;
+    }
+    case 'equal': {
+      if (haystack === needle) return scoreContiguous(rawText, haystack, needle, 0) + 30;
+      if (!needle.includes('.')) {
+        const stem = stripNoteExt(haystack);
+        if (stem.length !== haystack.length && stem === needle) {
+          return scoreContiguous(rawText, haystack, needle, 0) + 25;
+        }
+      }
+      return NO_MATCH;
+    }
+  }
 }
 
 /**
@@ -88,16 +259,16 @@ export function fuzzyScore(text: string, query: string): number {
  */
 export const queryTokens = (query: string): string[] => query.trim().split(/\s+/).filter((token) => token.length > 0);
 
-function subsequence(lowerText: string, lowerQuery: string): number[] | null {
+function subsequence(haystack: string, needle: string): number[] | null {
   const positions: number[] = [];
   let queryIndex = 0;
-  for (let index = 0; index < lowerText.length && queryIndex < lowerQuery.length; index += 1) {
-    if (lowerText[index] === lowerQuery[queryIndex]) {
+  for (let index = 0; index < haystack.length && queryIndex < needle.length; index += 1) {
+    if (haystack[index] === needle[queryIndex]) {
       positions.push(index);
       queryIndex += 1;
     }
   }
-  return queryIndex === lowerQuery.length ? positions : null;
+  return queryIndex === needle.length ? positions : null;
 }
 
 /**
@@ -105,33 +276,119 @@ function subsequence(lowerText: string, lowerQuery: string): number[] | null {
  * highlight shows `es` in `docker_es` rather than an `e` from one word and an
  * `s` from the next.
  */
-function occurrence(lowerText: string, token: string): number[] | null {
-  let first = -1;
-  for (let at = lowerText.indexOf(token); at >= 0; at = lowerText.indexOf(token, at + 1)) {
-    if (first < 0) first = at;
-    if (at === 0 || /[\\/\-_.\s]/.test(lowerText[at - 1])) { first = at; break; }
+function occurrence(haystack: string, needle: string): number[] | null {
+  const at = bestExactIndex(haystack, needle);
+  return at < 0 ? null : Array.from(needle, (_, offset) => at + offset);
+}
+
+function termPositions(rawText: string, lowerText: string, term: FzfTerm): number[] | null {
+  if (term.negated) return null;
+  const haystack = term.caseSensitive ? rawText : lowerText;
+  const needle = term.caseSensitive ? term.value : term.lowerValue;
+  if (needle.length === 0) return null;
+  switch (term.kind) {
+    case 'fuzzy':
+      return occurrence(haystack, needle) ?? subsequence(haystack, needle);
+    case 'exact':
+      return occurrence(haystack, needle);
+    case 'prefix':
+      return haystack.startsWith(needle) ? Array.from(needle, (_, offset) => offset) : null;
+    case 'suffix': {
+      if (haystack.endsWith(needle)) {
+        const start = haystack.length - needle.length;
+        return Array.from(needle, (_, offset) => start + offset);
+      }
+      if (!needle.includes('.')) {
+        const stem = stripNoteExt(haystack);
+        if (stem.length !== haystack.length && stem.endsWith(needle)) {
+          const start = stem.length - needle.length;
+          return Array.from(needle, (_, offset) => start + offset);
+        }
+      }
+      return null;
+    }
+    case 'equal': {
+      if (haystack === needle) return Array.from(needle, (_, offset) => offset);
+      if (!needle.includes('.')) {
+        const stem = stripNoteExt(haystack);
+        if (stem.length !== haystack.length && stem === needle) {
+          return Array.from(needle, (_, offset) => offset);
+        }
+      }
+      return null;
+    }
   }
-  return first < 0 ? null : Array.from(token, (_, offset) => first + offset);
 }
 
 /**
  * Which characters of `text` the match consumed, for highlighting. With
  * several words, each word's own characters, so a name shows the words it
- * carries even when another word matched in the path instead.
+ * carries even when another word matched in the path instead. Negated terms
+ * (`!foo`) never highlight.
  */
 export function matchPositions(text: string, query: string): number[] | null {
+  const clauses = parseFzfQuery(query);
+  if (clauses.length === 0) return [];
   const lowerText = text.toLowerCase();
-  const tokens = queryTokens(query.toLowerCase());
-  if (tokens.length === 0) return [];
   const all = new Set<number>();
   let any = false;
-  for (const token of tokens) {
-    const positions = occurrence(lowerText, token) ?? subsequence(lowerText, token);
-    if (positions === null) continue;
-    any = true;
-    for (const position of positions) all.add(position);
+  for (const clause of clauses) {
+    for (const term of clause) {
+      if (term.negated) continue;
+      const positions = termPositions(text, lowerText, term);
+      if (positions === null) continue;
+      any = true;
+      for (const position of positions) all.add(position);
+    }
   }
   return any ? [...all].sort((a, b) => a - b) : null;
+}
+
+function scoreParsedTerm(keys: ScoreKeys, term: FzfTerm, options: ScoreOptions): number {
+  const rawName = keys.rawName ?? keys.nameKey;
+  const rawPath = keys.rawPath ?? keys.pathKey;
+  const nameRaw = scoreTextForTerm(rawName, keys.nameKey, term);
+  const pathRaw = scoreTextForTerm(rawPath, keys.pathKey, term);
+  const name = nameRaw === NO_MATCH ? NO_MATCH : nameRaw + (options.pathQuery ? 6 : 25);
+  const path = pathRaw === NO_MATCH ? NO_MATCH : pathRaw + (options.pathQuery ? 22 : 8);
+  return Math.max(name, path);
+}
+
+function scoreClauses(
+  keys: ScoreKeys,
+  clauses: readonly (readonly FzfTerm[])[],
+  options: ScoreOptions,
+): number {
+  if (clauses.length === 0) return options.frecencyBoost;
+  let bestClause = NO_MATCH;
+  for (const clause of clauses) {
+    let total = 0;
+    let positiveCount = 0;
+    let failed = false;
+    for (const term of clause) {
+      if (term.negated) {
+        const rawName = keys.rawName ?? keys.nameKey;
+        const rawPath = keys.rawPath ?? keys.pathKey;
+        if (scoreTextForTerm(rawName, keys.nameKey, term) !== NO_MATCH
+          || scoreTextForTerm(rawPath, keys.pathKey, term) !== NO_MATCH) {
+          failed = true;
+          break;
+        }
+        continue;
+      }
+      const best = scoreParsedTerm(keys, term, options);
+      if (best === NO_MATCH) {
+        failed = true;
+        break;
+      }
+      total += best;
+      positiveCount += 1;
+    }
+    if (failed) continue;
+    const score = (positiveCount > 0 ? total / positiveCount : 0) + options.frecencyBoost;
+    if (score > bestClause) bestClause = score;
+  }
+  return bestClause;
 }
 
 /**
@@ -142,27 +399,14 @@ export function matchPositions(text: string, query: string): number[] | null {
  * says otherwise about itself, and flips the weighting.
  */
 export function scoreCandidate(keys: ScoreKeys, query: string, options: ScoreOptions): number {
-  const tokens = queryTokens(query);
-  if (tokens.length <= 1) return scoreToken(keys, query.trim(), options) + options.frecencyBoost;
-  // Every word must match the name or the path; each is scored where it fits
-  // best, so a folder word and a name word can share one note.
-  let total = 0;
-  for (const token of tokens) {
-    const best = scoreToken(keys, token, options);
-    if (best === NO_MATCH) return NO_MATCH;
-    total += best;
-  }
-  return total / tokens.length + options.frecencyBoost;
+  const clauses = parseFzfQuery(query);
+  if (clauses.length === 0) return options.frecencyBoost;
+  return scoreClauses(keys, clauses, options);
 }
 
-function scoreToken(keys: ScoreKeys, token: string, options: ScoreOptions): number {
-  const name = fuzzyScore(keys.nameKey, token) + (options.pathQuery ? 6 : 25);
-  const path = fuzzyScore(keys.pathKey, token) + (options.pathQuery ? 22 : 8);
-  return Math.max(name, path);
-}
-
-/** A query is about location when it names one. */
-export const isPathQuery = (query: string): boolean => query.includes('/');
+/** A query is about location when any positive term names one. */
+export const isPathQuery = (query: string): boolean => parseFzfQuery(query)
+  .some((clause) => clause.some((term) => !term.negated && term.value.includes('/')));
 
 /**
  * The top `limit` candidates, without sorting the rest.
@@ -181,6 +425,7 @@ export function rankCandidates<T extends ScoreKeys>(
 ): T[] {
   const bounded = Math.max(0, Math.floor(limit));
   if (bounded === 0) return [];
+  const clauses = parseFzfQuery(query);
 
   interface Ranked { candidate: T; score: number; index: number }
   const heap: Ranked[] = [];
@@ -218,7 +463,7 @@ export function rankCandidates<T extends ScoreKeys>(
   };
 
   candidates.forEach((candidate, index) => {
-    const score = scoreCandidate(candidate, query, optionsFor(candidate));
+    const score = scoreClauses(candidate, clauses, optionsFor(candidate));
     if (score === NO_MATCH) return;
     const entry: Ranked = { candidate, score, index };
     if (heap.length < bounded) {
@@ -247,7 +492,7 @@ export function rankCandidates<T extends ScoreKeys>(
 export function contentDebounceMs(query: string): number {
   const length = [...query.trim()].length;
   if (length === 0) return 120;
-  if (length === 1) return 420;
-  if (length === 2) return 320;
-  return 240;
+  if (length === 1) return 260;
+  if (length === 2) return 180;
+  return 110;
 }

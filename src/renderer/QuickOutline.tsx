@@ -48,6 +48,8 @@ export function prepareOutlineCandidates(outline: readonly OutlineEntry[]): Head
       crumb,
       nameKey: entry.text.toLowerCase(),
       pathKey: crumb.toLowerCase(),
+      rawName: entry.text,
+      rawPath: crumb,
     };
   });
 }

@@ -126,3 +126,64 @@ describe('a query of several words', () => {
     expect(matchPositions('Docker 部署', 'docker 部署')).toEqual([0, 1, 2, 3, 4, 5, 7, 8]);
   });
 });
+
+describe('fzf extended search syntax and smart-case', () => {
+  const rawKeys = (name: string, path: string) => ({
+    nameKey: name.toLowerCase(),
+    pathKey: path.toLowerCase(),
+    rawName: name,
+    rawPath: path,
+  });
+
+  it("supports 'exact to disable fuzzy matching", () => {
+    const exactHit = rawKeys('rg_guide.md', 'tools/rg_guide.md');
+    const fuzzyOnly = rawKeys('reading.md', 'notes/reading.md');
+    // Plain `rg` matches both (subsequence `r...g` in `reading`).
+    expect(scoreCandidate(fuzzyOnly, 'rg', plain)).toBeGreaterThan(NO_MATCH);
+    // `'rg` disables fuzzy: only contiguous `rg` matches.
+    expect(scoreCandidate(exactHit, "'rg", plain)).toBeGreaterThan(NO_MATCH);
+    expect(scoreCandidate(fuzzyOnly, "'rg", plain)).toBe(NO_MATCH);
+    expect(matchPositions('rg_guide.md', "'rg")).toEqual([0, 1]);
+    expect(matchPositions('reading.md', "'rg")).toBeNull();
+  });
+
+  it('supports !exclude and !\'exclude across both name and path', () => {
+    const kept = rawKeys('plan.md', 'works/plan.md');
+    const archived = rawKeys('plan.md', 'archive/plan.md');
+    expect(scoreCandidate(kept, 'plan !archive', plain)).toBeGreaterThan(NO_MATCH);
+    expect(scoreCandidate(archived, 'plan !archive', plain)).toBe(NO_MATCH);
+    expect(scoreCandidate(archived, "plan !'archive", plain)).toBe(NO_MATCH);
+    // Negated terms are never highlighted.
+    expect(matchPositions('plan_archive.md', 'plan !archive')).toEqual([0, 1, 2, 3]);
+  });
+
+  it('supports ^prefix, suffix$ (including stem without .md), and ^exact$', () => {
+    const note = rawKeys('deploy_es.md', 'Docker/deploy_es.md');
+    expect(scoreCandidate(note, '^deploy', plain)).toBeGreaterThan(NO_MATCH);
+    expect(scoreCandidate(note, '^es', plain)).toBe(NO_MATCH);
+    expect(scoreCandidate(note, 'es$', plain)).toBeGreaterThan(NO_MATCH);
+    expect(scoreCandidate(note, '.md$', plain)).toBeGreaterThan(NO_MATCH);
+    expect(scoreCandidate(note, 'deploy$', plain)).toBe(NO_MATCH);
+    expect(scoreCandidate(note, '^deploy_es$', plain)).toBeGreaterThan(NO_MATCH);
+    expect(scoreCandidate(note, '^deploy$', plain)).toBe(NO_MATCH);
+  });
+
+  it('supports OR clauses with whitespace-delimited |', () => {
+    const a = rawKeys('alpha.md', 'a/alpha.md');
+    const b = rawKeys('beta.md', 'b/beta.md');
+    const c = rawKeys('gamma.md', 'c/gamma.md');
+    const ranked = rankCandidates([a, b, c], "'alpha | 'beta", () => plain, 10);
+    expect(ranked.map((item) => item.nameKey)).toEqual(['alpha.md', 'beta.md']);
+  });
+
+  it('applies smart-case when rawName/rawPath are supplied', () => {
+    const upper = rawKeys('Docker.md', 'Ops/Docker.md');
+    const lower = rawKeys('docker.md', 'ops/docker.md');
+    // All lowercase: matches both.
+    expect(scoreCandidate(upper, "'docker", plain)).toBeGreaterThan(NO_MATCH);
+    expect(scoreCandidate(lower, "'docker", plain)).toBeGreaterThan(NO_MATCH);
+    // Contains uppercase: case-sensitive.
+    expect(scoreCandidate(upper, "'Docker", plain)).toBeGreaterThan(NO_MATCH);
+    expect(scoreCandidate(lower, "'Docker", plain)).toBe(NO_MATCH);
+  });
+});

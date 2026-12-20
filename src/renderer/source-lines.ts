@@ -27,6 +27,25 @@ export function blockAtOffset(markdown: string, offset: number): number {
   return found;
 }
 
+/** The character offset where 1-based `lineNumber` begins in `markdown`. */
+export function offsetOfLine(markdown: string, lineNumber: number): number {
+  if (lineNumber <= 1) return 0;
+  let line = 1;
+  let cursor = 0;
+  while (line < lineNumber) {
+    const nl = markdown.indexOf('\n', cursor);
+    if (nl === -1) return markdown.length;
+    cursor = nl + 1;
+    line += 1;
+  }
+  return cursor;
+}
+
+/** The block holding 1-based `lineNumber` in `markdown`. */
+export function blockAtLine(markdown: string, lineNumber: number): number {
+  return blockAtOffset(markdown, offsetOfLine(markdown, lineNumber));
+}
+
 /** Block `index`'s text, `[start, end)`; an empty range at the end when there is no such block. */
 export function blockRange(markdown: string, index: number): { readonly start: number; readonly end: number } {
   const spans = splitBlocks(markdown).spans;
