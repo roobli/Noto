@@ -66,7 +66,116 @@ export function isXyChart(source: string): boolean {
 }
 
 function stripFrontMatter(source: string): string {
-  return source.replace(/^\s*---\n[\s\S]*?\n---\n/, '');
+  return source.replace(/^\s*---\r?\n[\s\S]*?\r?\n---\r?\n/, '');
+}
+
+const BARE_ASCII_WORD = /^[A-Za-z0-9]+$/;
+
+function quoteXyString(raw: string): string {
+  const trimmed = raw.trim();
+  if (trimmed.length === 0) return trimmed;
+  if (trimmed.startsWith('"') && trimmed.endsWith('"') && trimmed.length >= 2) return trimmed;
+  // Mermaid's xychart lexer matches `"[^"]*"` without backslash escapes, so any
+  // stray double-quote inside an unquoted label becomes a single quote.
+  return `"${trimmed.replace(/"/g, "'")}"`;
+}
+
+function quoteXyTitleIfNeeded(raw: string): string {
+  const trimmed = raw.trim();
+  if (trimmed.length === 0) return '';
+  if (trimmed.startsWith('"') && trimmed.endsWith('"') && trimmed.length >= 2) return trimmed;
+  if (BARE_ASCII_WORD.test(trimmed)) return trimmed;
+  return quoteXyString(trimmed);
+}
+
+/**
+ * Normalise comma-separated category items inside `x-axis [...]`, quoting any
+ * unquoted label so CJK characters, slashes, spaces, hyphens or parentheses do
+ * not trip Mermaid's ASCII-only unquoted lexer rule.
+ */
+function normaliseCategoryList(list: string): string {
+  const items: string[] = [];
+  let cursor = 0;
+  const len = list.length;
+  while (cursor < len) {
+    while (cursor < len && /\s/.test(list[cursor]!)) cursor += 1;
+    if (cursor >= len) break;
+    if (list[cursor] === '"') {
+      let end = cursor + 1;
+      while (end < len && list[end] !== '"') end += 1;
+      if (end < len) end += 1;
+      items.push(list.slice(cursor, end));
+      cursor = end;
+      while (cursor < len && list[cursor] !== ',') cursor += 1;
+      if (cursor < len && list[cursor] === ',') cursor += 1;
+      continue;
+    }
+    const comma = list.indexOf(',', cursor);
+    const raw = (comma < 0 ? list.slice(cursor) : list.slice(cursor, comma)).trim();
+    if (raw.length > 0) items.push(quoteXyString(raw));
+    if (comma < 0) break;
+    cursor = comma + 1;
+  }
+  return items.join(', ');
+}
+
+/**
+ * Quote unquoted CJK / punctuation labels in `xychart-beta` before passing to
+ * Mermaid, without modifying the note's own source.
+ *
+ * Mermaid's xychart Jison lexer rejects bare non-ASCII characters and symbols
+ * like `/`, `(`, `)` or spaces inside `x-axis [...]` and axis/chart titles
+ * (`Lexical error ... Unrecognized text`). Quoting them at render time lets
+ * notes written naturally (`x-axis [优化前, 优化后]`, `x-axis [delta-io/delta, ...]`)
+ * render cleanly while keeping the markdown file byte-for-byte untouched.
+ */
+export function normaliseXyChartSource(source: string): string {
+  if (!isXyChart(source)) return source;
+  const fmMatch = /^\s*---\r?\n[\s\S]*?\r?\n---\r?\n/.exec(source);
+  const frontMatter = fmMatch ? fmMatch[0] : '';
+  const body = fmMatch ? source.slice(frontMatter.length) : source;
+
+  const normalised = body
+    .split('\n')
+    .map((line) => {
+      if (/^\s*%%/.test(line)) return line;
+      const cr = line.endsWith('\r') ? '\r' : '';
+      const clean = cr ? line.slice(0, -1) : line;
+
+      // `x-axis [cat1, cat2]` or `x-axis OptionalTitle [cat1, cat2]`
+      const xCat = /^([ \t]*x-axis\b)([^\n[]*)\[([^\n\]]*)\]([ \t]*)$/.exec(clean);
+      if (xCat) {
+        const prefix = xCat[1]!;
+        const titleRaw = xCat[2]!.trim();
+        const titlePart = titleRaw.length > 0 ? ` ${quoteXyTitleIfNeeded(titleRaw)}` : '';
+        const listPart = normaliseCategoryList(xCat[3]!);
+        return `${prefix}${titlePart} [${listPart}]${xCat[4]!}${cr}`;
+      }
+
+      // `x-axis` / `y-axis` with optional title and numeric range `min --> max`
+      const axisRange = /^([ \t]*(?:x|y)-axis)([ \t]+)(.+?)([ \t]+-?\d+(?:\.\d+)?[ \t]*-->[ \t]*-?\d+(?:\.\d+)?[ \t]*)$/.exec(clean);
+      if (axisRange) {
+        const quoted = quoteXyTitleIfNeeded(axisRange[3]!);
+        return `${axisRange[1]!}${axisRange[2]!}${quoted}${axisRange[4]!}${cr}`;
+      }
+
+      // `y-axis` with a standalone title (no range, no bracket list)
+      const yOnly = /^([ \t]*y-axis)([ \t]+)(.+)$/.exec(clean);
+      if (yOnly && !/-->/.test(yOnly[3]!)) {
+        return `${yOnly[1]!}${yOnly[2]!}${quoteXyTitleIfNeeded(yOnly[3]!)}${cr}`;
+      }
+
+      // `title ...`
+      const titleLine = /^([ \t]*title)([ \t]+)(.+)$/.exec(clean);
+      if (titleLine) {
+        return `${titleLine[1]!}${titleLine[2]!}${quoteXyTitleIfNeeded(titleLine[3]!)}${cr}`;
+      }
+
+      return line;
+    })
+    .join('\n');
+
+  return frontMatter + normalised;
 }
 
 /** Read what the layout depends on out of the chart's source, leniently. */

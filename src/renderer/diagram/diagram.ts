@@ -10,7 +10,7 @@
  */
 
 import mermaid from 'mermaid';
-import { isXyChart, readXyShape, xyLayout } from './chart-layout';
+import { isXyChart, normaliseXyChartSource, readXyShape, xyLayout } from './chart-layout';
 import { chartVariables, labelColourOn, mix } from './chart-theme';
 import { polishDiagramSvg } from './diagram-polish';
 import { injectSemanticRoles, preferredLayout, stripDiagramHeader } from './diagram-roles';
@@ -222,8 +222,9 @@ async function draw(request: DiagramRequest): Promise<void> {
   });
   try {
     // A statement naming every node of a group is drawn to or from the group (flow-groups.ts),
-    // and semantic roles (`:::core`, `class x store`) get theme-derived `classDef`s (diagram-roles.ts).
-    const prepared = injectSemanticRoles(drawWholeGroups(source), palette, dark);
+    // semantic roles (`:::core`, `class x store`) get theme-derived `classDef`s (diagram-roles.ts),
+    // and xycharts with bare CJK/punctuation labels get quoted so Mermaid's lexer accepts them.
+    const prepared = injectSemanticRoles(drawWholeGroups(normaliseXyChartSource(source)), palette, dark);
     const { svg } = await mermaid.render(`noto-diagram-${serial}`, prepared);
     if (serial !== latest) return;
     container.innerHTML = svg;

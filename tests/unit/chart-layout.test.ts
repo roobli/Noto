@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isXyChart, labelWidth, readXyShape, xyLayout } from '../../src/renderer/diagram/chart-layout';
+import { isXyChart, labelWidth, normaliseXyChartSource, readXyShape, xyLayout } from '../../src/renderer/diagram/chart-layout';
 
 // A daily digest's benchmark chart, as written: twelve model names under twelve bars.
 const DIGEST = [
@@ -60,5 +60,47 @@ describe('how an xychart is laid out', () => {
 
   it('measures a CJK label as wider than a Latin one of the same length', () => {
     expect(labelWidth('数据湖仓')).toBeGreaterThan(labelWidth('data'));
+  });
+});
+
+describe('normalising xychart source for Mermaid', () => {
+  it('quotes bare CJK, hyphenated, slashed and parenthesised x-axis category labels', () => {
+    const raw = [
+      'xychart-beta',
+      '    title "吞吐对比"',
+      '    x-axis [H200默认, H20-3e跨架构, delta-io/delta, apache/polaris(最大单厂Dremio), "already, quoted"]',
+      '    y-axis "吞吐（tok/s）" 0 --> 4200',
+      '    bar [100, 200, 300, 400, 500]',
+    ].join('\n');
+    expect(normaliseXyChartSource(raw)).toBe([
+      'xychart-beta',
+      '    title "吞吐对比"',
+      '    x-axis ["H200默认", "H20-3e跨架构", "delta-io/delta", "apache/polaris(最大单厂Dremio)", "already, quoted"]',
+      '    y-axis "吞吐（tok/s）" 0 --> 4200',
+      '    bar [100, 200, 300, 400, 500]',
+    ].join('\n'));
+  });
+
+  it('quotes unquoted CJK titles and y-axis titles while leaving numeric ranges and non-xycharts alone', () => {
+    const raw = [
+      'xychart-beta',
+      '    title 中文标题（测试）',
+      '    x-axis 月份 [一月, 二月]',
+      '    y-axis 吞吐（tok/s） 0 --> 100',
+      '    bar [10, 20]',
+    ].join('\n');
+    expect(normaliseXyChartSource(raw)).toBe([
+      'xychart-beta',
+      '    title "中文标题（测试）"',
+      '    x-axis "月份" ["一月", "二月"]',
+      '    y-axis "吞吐（tok/s）" 0 --> 100',
+      '    bar [10, 20]',
+    ].join('\n'));
+
+    const numeric = 'xychart-beta\n    x-axis 0 --> 10\n    y-axis 0 --> 100\n    line [1, 2]';
+    expect(normaliseXyChartSource(numeric)).toBe(numeric);
+
+    const flow = 'flowchart LR\n    A[中文] --> B[测试]';
+    expect(normaliseXyChartSource(flow)).toBe(flow);
   });
 });
