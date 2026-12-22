@@ -35,6 +35,7 @@
     "verify:package": "node scripts/verify-package.mjs",
     "license:inventory": "node scripts/generate-license-inventory.mjs",
     "license:check": "node scripts/generate-license-inventory.mjs --check",
+    "lint:md": "node scripts/md-lint.mjs",
     "test:e2e": "playwright test",
     "verify": "pnpm typecheck && pnpm test",
     "installer-art": "electron scripts/make-installer-art.cjs"
