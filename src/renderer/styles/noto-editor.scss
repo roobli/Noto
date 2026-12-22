@@ -3966,6 +3966,23 @@
 .ProseMirror > :where(ul, ol).noto-fold-body { padding-left: calc(15px + 1.45em); }
 .ProseMirror > .noto-fold-body:not(.is-folded) { animation: noto-fold-in var(--motion-medium) var(--ease-out); }
 .ProseMirror > .is-folded { display: none; }
+.ProseMirror > .noto-svg-part { display: none; }
+.ProseMirror .noto-svg-inline-part { display: none; }
+.ProseMirror .noto-svg-inline-widget {
+  display: block;
+  cursor: default;
+
+  img.noto-html-svg {
+    display: block;
+    max-width: 100%;
+    height: auto;
+    margin: 0.6em auto;
+    padding: 10px;
+    border-radius: 6px;
+    box-sizing: content-box;
+    zoom: var(--doc-scale, 1);
+  }
+}
 
 @keyframes noto-fold-in {
   from { opacity: 0; transform: translateY(-4px); }
@@ -4125,7 +4142,8 @@
 /* A drawing is written for paper: black text and lines on nothing, which on
    the dark theme would be black on near-black. On dark it sits on a sheet of
    the light theme's paper, the way a chart printed on a page would. */
-:root[data-theme='dark'] .ProseMirror .noto-html-drawn img.noto-html-svg { background: #f7f5f0; }
+:root[data-theme='dark'] .ProseMirror .noto-html-drawn img.noto-html-svg,
+:root[data-theme='dark'] .ProseMirror .noto-svg-inline-widget img.noto-html-svg { background: #f7f5f0; }
 
 
 /* Sidenotes: drawn by the bundled Sidenotes plugin

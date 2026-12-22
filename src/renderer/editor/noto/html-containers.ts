@@ -22,11 +22,44 @@
  * a closed section (Find, Go to Heading, a link) opens it.
  */
 
-import { Plugin, PluginKey, Selection, type EditorState, type Transaction } from 'prosemirror-state';
+import { Plugin, PluginKey, Selection, TextSelection, type EditorState, type Transaction } from 'prosemirror-state';
 import type { Node as ProseNode } from 'prosemirror-model';
 import { Decoration, DecorationSet, type EditorView } from 'prosemirror-view';
+import { sanitizeHtml } from './html-sanitize';
 
 export type ContainerKind = 'details' | 'align';
+
+export interface SplitSvg {
+  /** Position before the opening `html_block`, and after it. */
+  readonly opener: number;
+  readonly openerEnd: number;
+  /** Position before the closing block, and after it. */
+  readonly closer: number;
+  readonly closerEnd: number;
+  /** Intermediate top-level blocks between opener and closer, `[from, to)`. */
+  readonly body: ReadonlyArray<readonly [number, number]>;
+  /** Assembled complete `<svg ...>...</svg>` markup for rendering. */
+  readonly markup: string;
+  /**
+   * When the closing block is a paragraph that also carries trailing prose
+   * after `</svg>` (such as a caption line `\n*数据：…*`), this inline range
+   * hides only the SVG portion so the caption stays visible below the chart.
+   */
+  readonly closerInlineRange: readonly [number, number] | null;
+  /** End of the SVG region for caret-editing detection. */
+  readonly editEnd: number;
+}
+
+export interface InlineSvg {
+  /** Position of the opening `<svg ...>` inline HTML atom. */
+  readonly from: number;
+  /** End position of the closing `</svg>` inline HTML atom (for caret detection). */
+  readonly to: number;
+  /** End position to hide (includes a single trailing `\n` before a caption). */
+  readonly hideTo: number;
+  /** Assembled complete `<svg ...>...</svg>` markup. */
+  readonly markup: string;
+}
 
 export interface HtmlContainer {
   readonly kind: ContainerKind;
@@ -53,6 +86,266 @@ const DIV_OPEN = /^\s*<div(\s[^>]*)?>\s*$/i;
 const DIV_CLOSE = /^\s*<\/div>\s*$/i;
 const ALIGN = /\balign\s*=\s*["']?(center|right|left)\b/i;
 const OPEN_ATTRIBUTE = /\sopen(?=[\s=>/]|$)(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?/i;
+
+const HTML_COMMENT = /<!--[\s\S]*?-->/g;
+const SVG_TAG = /<(\/?)svg(?=[\s/>]|$)([^>]*)>/gi;
+const MAX_SPLIT_SVG_BLOCKS = 80;
+
+/** Net `<svg>` nesting depth change contributed by `source` (ignoring comments and self-closing `<svg/>`). */
+function svgDepthDelta(source: string): number {
+  const clean = source.replace(HTML_COMMENT, '');
+  let delta = 0;
+  SVG_TAG.lastIndex = 0;
+  for (;;) {
+    const match = SVG_TAG.exec(clean);
+    if (!match) break;
+    const isClose = match[1] === '/';
+    const attrs = match[2] ?? '';
+    if (isClose) delta -= 1;
+    else if (!attrs.trimEnd().endsWith('/')) delta += 1;
+  }
+  return delta;
+}
+
+/** Reconstruct raw inline HTML + text markup of a block node without losing tags or entities. */
+function rawNodeMarkup(node: ProseNode): string {
+  if (node.type.name === 'html_block') return node.textContent;
+  let out = '';
+  node.forEach((child) => {
+    if (child.type.name === 'inline_html') out += String(child.attrs.value ?? '');
+    else if (child.type.name === 'character_reference') out += String(child.attrs.source ?? child.attrs.value ?? '');
+    else if (child.type.name === 'hard_break') out += '\n';
+    else if (child.type.name === 'math_inline') out += `$${child.textContent}$`;
+    else if (child.isText) out += child.text ?? '';
+    else out += child.textContent;
+  });
+  return out;
+}
+
+/** Whether a block can plausibly be part of a split `<svg>...</svg>` body. */
+function isSvgFragmentBlock(node: ProseNode, raw: string): boolean {
+  if (node.type.name === 'html_block') return true;
+  if (node.type.name !== 'paragraph') return false;
+  return /<(?:\/?[a-z][\w:-]*|!--)/i.test(raw);
+}
+
+/**
+ * Inside a closing paragraph of a split SVG, find where the matching `</svg>`
+ * ends in both raw markup and ProseMirror document coordinates.
+ */
+function findSvgCloseInParagraph(
+  node: ProseNode,
+  blockFrom: number,
+  initialDepth: number,
+): { readonly markup: string; readonly closePos: number; readonly hideEnd: number; readonly hasTrailing: boolean } | null {
+  let depth = initialDepth;
+  let markup = '';
+  let closePos = -1;
+  let hideEnd = -1;
+  let hasTrailing = false;
+
+  node.forEach((child, offset) => {
+    const pos = blockFrom + 1 + offset;
+    const end = pos + child.nodeSize;
+    if (closePos >= 0) {
+      if (hideEnd === closePos && child.isText && child.text) {
+        // Consume a single line break right after `</svg>` so a trailing caption
+        // like `\n*数据：…*` sits flush under the chart.
+        const leadNl = /^[ \t]*\r?\n/.exec(child.text);
+        if (leadNl) {
+          hideEnd = pos + leadNl[0].length;
+          if (child.text.slice(leadNl[0].length).trim().length > 0) hasTrailing = true;
+          return;
+        }
+      }
+      if (child.isText) {
+        if ((child.text ?? '').trim().length > 0) hasTrailing = true;
+      } else {
+        hasTrailing = true;
+      }
+      return;
+    }
+
+    let piece: string;
+    if (child.type.name === 'inline_html') piece = String(child.attrs.value ?? '');
+    else if (child.type.name === 'character_reference') piece = String(child.attrs.source ?? child.attrs.value ?? '');
+    else if (child.type.name === 'hard_break') piece = '\n';
+    else if (child.type.name === 'math_inline') piece = `$${child.textContent}$`;
+    else if (child.isText) piece = child.text ?? '';
+    else piece = child.textContent;
+
+    markup += piece;
+    if (child.type.name === 'inline_html') {
+      depth += svgDepthDelta(piece);
+      if (depth <= 0) {
+        closePos = end;
+        hideEnd = end;
+      }
+    }
+  });
+
+  if (closePos < 0) return null;
+  return { markup, closePos, hideEnd, hasTrailing };
+}
+
+/**
+ * Extract the `<svg ...>...</svg>` slice from assembled text, dropping any
+ * outer non-SVG wrapper text (such as a surrounding `<div>` or trailing prose).
+ */
+function sliceSvgElement(assembled: string): string {
+  const openMatch = /<svg(?=[\s>])/i.exec(assembled);
+  if (!openMatch) return assembled;
+  const closeIndex = assembled.toLowerCase().lastIndexOf('</svg>');
+  if (closeIndex < openMatch.index) return assembled;
+  return assembled.slice(openMatch.index, closeIndex + 6);
+}
+
+/**
+ * Find `<svg>...</svg>` drawings that CommonMark split across multiple
+ * top-level blocks because of blank lines inside the SVG source.
+ *
+ * CommonMark terminates both Type-6 (`<div>`) and Type-7 (`<svg>`) HTML blocks
+ * at the first blank line, leaving the opening `<svg>` in one `html_block` and
+ * the remaining elements in subsequent comment blocks and paragraphs. This
+ * pairs the opener through the closing `</svg>` without touching the document,
+ * so the note stays byte-for-byte faithful while rendering as one complete chart.
+ */
+export function findSplitSvgs(doc: ProseNode): SplitSvg[] {
+  const found: SplitSvg[] = [];
+  const positions: number[] = [];
+  let cursor = 0;
+  for (let index = 0; index < doc.childCount; index += 1) {
+    positions.push(cursor);
+    cursor += doc.child(index).nodeSize;
+  }
+
+  for (let index = 0; index < doc.childCount; index += 1) {
+    const node = doc.child(index);
+    if (node.type.name !== 'html_block') continue;
+    const openRaw = node.textContent;
+    const openDepth = svgDepthDelta(openRaw);
+    if (openDepth <= 0) continue;
+
+    let depth = openDepth;
+    const parts: string[] = [openRaw];
+    const body: Array<readonly [number, number]> = [];
+    const maxEnd = Math.min(doc.childCount, index + MAX_SPLIT_SVG_BLOCKS);
+
+    for (let next = index + 1; next < maxEnd; next += 1) {
+      const candidate = doc.child(next);
+      const from = positions[next]!;
+      const to = from + candidate.nodeSize;
+      const raw = rawNodeMarkup(candidate);
+      if (!isSvgFragmentBlock(candidate, raw)) break;
+
+      const delta = svgDepthDelta(raw);
+      if (depth + delta <= 0) {
+        let closerMarkup = raw;
+        let closerInlineRange: readonly [number, number] | null = null;
+        let editEnd = to;
+        if (candidate.type.name === 'paragraph') {
+          const closed = findSvgCloseInParagraph(candidate, from, depth);
+          if (!closed) break;
+          closerMarkup = closed.markup;
+          if (closed.hasTrailing) {
+            closerInlineRange = [from + 1, closed.hideEnd];
+            editEnd = closed.closePos;
+          }
+        } else {
+          const closeIdx = raw.toLowerCase().lastIndexOf('</svg>');
+          if (closeIdx >= 0) closerMarkup = raw.slice(0, closeIdx + 6);
+        }
+        parts.push(closerMarkup);
+        found.push({
+          opener: positions[index]!,
+          openerEnd: positions[index]! + node.nodeSize,
+          closer: from,
+          closerEnd: to,
+          body,
+          markup: sliceSvgElement(parts.join('\n')),
+          closerInlineRange,
+          editEnd,
+        });
+        index = next;
+        break;
+      }
+
+      depth += delta;
+      parts.push(raw);
+      body.push([from, to]);
+    }
+  }
+  return found;
+}
+
+/**
+ * Find complete `<svg ...>...</svg>` drawings that sit inside a single
+ * `paragraph` (which happens whenever `<svg>` and its children share the first
+ * line, since CommonMark Type-7 HTML blocks require the opening tag alone on
+ * its line).
+ */
+export function findInlineSvgs(doc: ProseNode): InlineSvg[] {
+  const found: InlineSvg[] = [];
+  let blockFrom = 0;
+  for (let index = 0; index < doc.childCount; index += 1) {
+    const node = doc.child(index);
+    const blockEnd = blockFrom + node.nodeSize;
+    if (node.type.name === 'paragraph') {
+      let depth = 0;
+      let startPos = -1;
+      let markup = '';
+      let pendingClose: { from: number; to: number; hideTo: number; markup: string } | null = null;
+
+      node.forEach((child, offset) => {
+        const pos = blockFrom + 1 + offset;
+        const end = pos + child.nodeSize;
+
+        if (pendingClose) {
+          if (child.isText && child.text) {
+            const leadNl = /^[ \t]*\r?\n/.exec(child.text);
+            if (leadNl) pendingClose.hideTo = pos + leadNl[0].length;
+          }
+          found.push(pendingClose);
+          pendingClose = null;
+        }
+
+        if (child.type.name === 'inline_html') {
+          const raw = String(child.attrs.value ?? '');
+          const delta = svgDepthDelta(raw);
+          if (depth === 0 && delta > 0) {
+            depth = delta;
+            startPos = pos;
+            markup = raw;
+            return;
+          }
+          if (depth > 0) {
+            markup += raw;
+            depth += delta;
+            if (depth <= 0) {
+              pendingClose = { from: startPos, to: end, hideTo: end, markup: sliceSvgElement(markup) };
+              depth = 0;
+              startPos = -1;
+              markup = '';
+            }
+          }
+          return;
+        }
+
+        if (depth > 0) {
+          if (child.type.name === 'character_reference') markup += String(child.attrs.source ?? child.attrs.value ?? '');
+          else if (child.type.name === 'hard_break') markup += '\n';
+          else if (child.type.name === 'math_inline') markup += `$${child.textContent}$`;
+          else if (child.isText) markup += child.text ?? '';
+          else markup += child.textContent;
+        }
+      });
+
+      if (pendingClose) found.push(pendingClose);
+    }
+    blockFrom = blockEnd;
+  }
+  return found;
+}
 
 /** The words of a summary: tags dropped, the few entities a summary uses read back. */
 export function summaryWords(html: string): string {
@@ -147,6 +440,8 @@ export function findContainers(doc: ProseNode): HtmlContainer[] {
 
 interface ContainersState {
   readonly containers: readonly HtmlContainer[];
+  readonly splitSvgs: readonly SplitSvg[];
+  readonly inlineSvgs: readonly InlineSvg[];
   /** The reader's own opening and closing, by opener position; the file's `open` otherwise. */
   readonly toggled: ReadonlyMap<number, boolean>;
 }
@@ -219,7 +514,33 @@ export function setOpenByDefault(view: EditorView, opener: number, open: boolean
   return true;
 }
 
-function decorations(doc: ProseNode, state: ContainersState): DecorationSet {
+function isEditingSplitSvg(selection: Selection, svg: SplitSvg): boolean {
+  if (selection.empty) return selection.head > svg.opener && selection.head < svg.editEnd;
+  return selection.from < svg.editEnd && selection.to > svg.opener;
+}
+
+function isEditingInlineSvg(selection: Selection, svg: InlineSvg): boolean {
+  if (selection.empty) return selection.head >= svg.from && selection.head < svg.to;
+  return selection.from < svg.to && selection.to > svg.from;
+}
+
+function buildInlineSvgWidget(markup: string, from: number, view: EditorView): HTMLElement {
+  const holder = document.createElement('span');
+  holder.className = 'noto-svg-inline-widget';
+  holder.contentEditable = 'false';
+  const drawn = sanitizeHtml(markup);
+  holder.append(document.adoptNode(drawn));
+  holder.addEventListener('mousedown', (event) => {
+    event.preventDefault();
+    const { state } = view;
+    const pos = Math.min(from, state.doc.content.size);
+    view.dispatch(state.tr.setSelection(TextSelection.create(state.doc, pos)));
+    view.focus();
+  });
+  return holder;
+}
+
+function decorations(doc: ProseNode, state: ContainersState, selection: Selection): DecorationSet {
   const decorations: Decoration[] = [];
   for (const container of state.containers) {
     if (container.kind === 'align') {
@@ -251,6 +572,39 @@ function decorations(doc: ProseNode, state: ContainersState): DecorationSet {
       class: `noto-fold-closer${open ? '' : ' is-folded'}`,
     }, { containerTag: 'closer' }));
   }
+
+  for (const svg of state.splitSvgs) {
+    const editing = isEditingSplitSvg(selection, svg);
+    decorations.push(Decoration.node(
+      svg.opener,
+      svg.openerEnd,
+      editing ? { class: 'noto-html-editing' } : {},
+      editing ? { svgWhole: svg.markup, htmlEditing: true } : { svgWhole: svg.markup },
+    ));
+    if (!editing) {
+      for (const [from, to] of svg.body) {
+        decorations.push(Decoration.node(from, to, { class: 'noto-svg-part' }));
+      }
+      if (svg.closerInlineRange) {
+        decorations.push(Decoration.inline(svg.closerInlineRange[0], svg.closerInlineRange[1], {
+          class: 'noto-svg-inline-part',
+        }));
+      } else {
+        decorations.push(Decoration.node(svg.closer, svg.closerEnd, { class: 'noto-svg-part' }));
+      }
+    }
+  }
+
+  for (const svg of state.inlineSvgs) {
+    if (isEditingInlineSvg(selection, svg)) continue;
+    decorations.push(Decoration.widget(
+      svg.from,
+      (view) => buildInlineSvgWidget(svg.markup, svg.from, view),
+      { side: -1, ignoreSelection: true, key: `svg-inline:${svg.from}:${svg.markup.length}` },
+    ));
+    decorations.push(Decoration.inline(svg.from, svg.hideTo, { class: 'noto-svg-inline-part' }));
+  }
+
   return DecorationSet.create(doc, decorations);
 }
 
@@ -267,11 +621,18 @@ export function htmlContainersPlugin(): Plugin<ContainersState> {
   return new Plugin<ContainersState>({
     key: htmlContainersKey,
     state: {
-      init: (_config, state) => ({ containers: findContainers(state.doc), toggled: new Map() }),
+      init: (_config, state) => ({
+        containers: findContainers(state.doc),
+        splitSvgs: findSplitSvgs(state.doc),
+        inlineSvgs: findInlineSvgs(state.doc),
+        toggled: new Map(),
+      }),
       apply(tr: Transaction, previous: ContainersState): ContainersState {
         const meta = tr.getMeta(htmlContainersKey) as ToggleMeta | readonly ToggleMeta[] | undefined;
         let toggled = previous.toggled;
         let containers = previous.containers;
+        let splitSvgs = previous.splitSvgs;
+        let inlineSvgs = previous.inlineSvgs;
         if (tr.docChanged) {
           const mapped = new Map<number, boolean>();
           for (const [opener, open] of toggled) {
@@ -280,13 +641,20 @@ export function htmlContainersPlugin(): Plugin<ContainersState> {
           }
           toggled = mapped;
           containers = findContainers(tr.doc);
+          splitSvgs = findSplitSvgs(tr.doc);
+          inlineSvgs = findInlineSvgs(tr.doc);
         }
         if (meta) {
           const next = new Map(toggled);
           for (const one of Array.isArray(meta) ? meta : [meta]) next.set(one.opener, one.open);
           toggled = next;
         }
-        return toggled === previous.toggled && containers === previous.containers ? previous : { containers, toggled };
+        return toggled === previous.toggled
+          && containers === previous.containers
+          && splitSvgs === previous.splitSvgs
+          && inlineSvgs === previous.inlineSvgs
+          ? previous
+          : { containers, splitSvgs, inlineSvgs, toggled };
       },
     },
     // A selection that lands in a closed section opens it, and every section
@@ -302,7 +670,11 @@ export function htmlContainersPlugin(): Plugin<ContainersState> {
     props: {
       decorations(state) {
         const found = htmlContainersKey.getState(state);
-        return found && found.containers.length > 0 ? decorations(state.doc, found) : DecorationSet.empty;
+        if (!found) return DecorationSet.empty;
+        if (found.containers.length === 0 && found.splitSvgs.length === 0 && found.inlineSvgs.length === 0) {
+          return DecorationSet.empty;
+        }
+        return decorations(state.doc, found, state.selection);
       },
       // Down from the block above a closed section, or from its summary,
       // goes past it rather than into hidden text; Up from below comes back
@@ -350,6 +722,11 @@ export function containersAsHtml(root: HTMLElement): void {
   };
   for (const child of children) {
     if (!(child instanceof HTMLElement)) continue;
+    if (child.classList.contains('noto-svg-part')) {
+      child.remove();
+      continue;
+    }
+    for (const hidden of child.querySelectorAll('.noto-svg-inline-part')) hidden.remove();
     if (child.classList.contains('noto-fold-opener')) {
       const details = doc.createElement('details');
       details.setAttribute('open', '');

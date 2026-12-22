@@ -26,6 +26,7 @@ import { splitBlocks } from '../shared/markdown/v3/blocks';
 import { docFromSpans } from '../shared/markdown/v3/pm/from-mdast';
 import { notoSchema } from '../shared/markdown/v3/pm/schema';
 import { enrichSpansInRange } from '../shared/markdown/v3/roobli-md-adapter';
+import { findInlineSvgs, findSplitSvgs } from './editor/noto/html-containers';
 import { sanitizeHtml, worthDrawing } from './editor/noto/html-sanitize';
 import { isHtmlComment } from './editor/noto/html-view';
 
@@ -42,9 +43,95 @@ export function renderNotePreview(text: string, into: Document = document): Docu
   const spans = splitBlocks(text).spans;
   const enriched = enrichSpansInRange(spans, text, { from: 0, to: spans.length });
   const doc = docFromSpans(enriched);
+  const splitSvgs = findSplitSvgs(doc);
+  const inlineSvgs = findInlineSvgs(doc);
   const fragment = DOMSerializer.fromSchema(notoSchema).serializeFragment(doc.content, { document: into }) as DocumentFragment;
+  applySplitSvgsToPreview(doc, splitSvgs, inlineSvgs, fragment);
   finish(fragment);
   return fragment;
+}
+
+/**
+ * Reassemble split and inline `<svg>` drawings in Quick Open's static preview
+ * fragment so charts with blank lines or single-line `<svg>` paragraphs preview
+ * as complete drawings, matching the live editor.
+ */
+function applySplitSvgsToPreview(
+  doc: ReturnType<typeof docFromSpans>,
+  splitSvgs: ReturnType<typeof findSplitSvgs>,
+  inlineSvgs: ReturnType<typeof findInlineSvgs>,
+  fragment: DocumentFragment,
+): void {
+  if (splitSvgs.length === 0 && inlineSvgs.length === 0) return;
+  const posToIndex = new Map<number, number>();
+  let pos = 0;
+  for (let index = 0; index < doc.childCount; index += 1) {
+    posToIndex.set(pos, index);
+    pos += doc.child(index).nodeSize;
+  }
+  const elements = [...fragment.children];
+  const removeIndices = new Set<number>();
+
+  for (const svg of splitSvgs) {
+    const openIdx = posToIndex.get(svg.opener);
+    const closeIdx = posToIndex.get(svg.closer);
+    if (openIdx === undefined || closeIdx === undefined) continue;
+    const openEl = elements[openIdx];
+    if (openEl) openEl.textContent = svg.markup;
+    for (let i = openIdx + 1; i < closeIdx; i += 1) removeIndices.add(i);
+    if (!svg.closerInlineRange) {
+      removeIndices.add(closeIdx);
+    } else {
+      const closeEl = elements[closeIdx];
+      if (closeEl) {
+        // Drop the inline SVG tail from the closing paragraph, keeping the caption after `</svg>`.
+        let closed = false;
+        for (const node of [...closeEl.childNodes]) {
+          if (closed) break;
+          if (node instanceof Element && node.classList.contains('noto-inline-html') && /<\/svg\s*>/i.test(node.textContent ?? '')) {
+            closed = true;
+          }
+          node.remove();
+        }
+      }
+    }
+  }
+
+  for (const svg of inlineSvgs) {
+    let blockPos = 0;
+    for (let index = 0; index < doc.childCount; index += 1) {
+      const child = doc.child(index);
+      const blockEnd = blockPos + child.nodeSize;
+      if (svg.from > blockPos && svg.to <= blockEnd) {
+        const el = elements[index];
+        if (el) {
+          const drawn = sanitizeHtml(svg.markup);
+          const holder = el.ownerDocument.createElement('span');
+          holder.className = 'noto-svg-inline-widget';
+          holder.append(el.ownerDocument.importNode(drawn, true));
+          let inside = false;
+          let inserted = false;
+          for (const node of [...el.childNodes]) {
+            const isHtml = node instanceof Element && node.classList.contains('noto-inline-html');
+            if (!inside && isHtml && /<svg(?=[\s>])/i.test(node.textContent ?? '')) {
+              inside = true;
+              if (!inserted) { el.insertBefore(holder, node); inserted = true; }
+              node.remove();
+              continue;
+            }
+            if (inside) {
+              if (isHtml && /<\/svg\s*>/i.test(node.textContent ?? '')) inside = false;
+              node.remove();
+            }
+          }
+        }
+        break;
+      }
+      blockPos = blockEnd;
+    }
+  }
+
+  for (const index of removeIndices) elements[index]?.remove();
 }
 
 /** The few things the editor's node views would have drawn, done safely. */

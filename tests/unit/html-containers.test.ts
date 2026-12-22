@@ -13,9 +13,11 @@ import { EditorView } from 'prosemirror-view';
 import { splitBlocks } from '../../src/shared/markdown/v3/blocks';
 import { docFromSpans } from '../../src/shared/markdown/v3/pm/from-mdast';
 import {
-  containersAsHtml, findContainers, htmlContainersKey, htmlContainersPlugin, isOpen, setOpenByDefault, summaryWords, toggleContainer,
+  containersAsHtml, findContainers, findInlineSvgs, findSplitSvgs, htmlContainersKey, htmlContainersPlugin, isOpen, setOpenByDefault, summaryWords, toggleContainer,
 } from '../../src/renderer/editor/noto/html-containers';
+import { htmlNodeViews } from '../../src/renderer/editor/noto/html-view';
 import { choosePictureSources } from '../../src/renderer/editor/noto/html-sanitize';
+import { renderNotePreview } from '../../src/renderer/quick-preview-render';
 
 const docOf = (markdown: string) => docFromSpans(splitBlocks(markdown).spans);
 
@@ -179,5 +181,108 @@ describe("a picture's dark and light sources", () => {
   it('gives the img the source for the theme, as a browser would', () => {
     expect(chosen('dark')).toBe('dark.png');
     expect(chosen('light')).toBe('light.png');
+  });
+});
+
+describe('split and inline SVG drawings', () => {
+  const SPLIT_SVG_NOTE = [
+    '# Chart',
+    '',
+    'Intro.',
+    '',
+    '<svg viewBox="0 0 760 290" width="100%" height="290" xmlns="http://www.w3.org/2000/svg">',
+    '  <rect x="0" y="0" width="760" height="290" fill="#ffffff" rx="6" />',
+    '  <text x="20" y="28">Title</text>',
+    '',
+    '  <!-- 1 user -->',
+    '  <text x="16" y="72">1 并发</text>',
+    '  <rect x="130" y="50" width="17" height="12" fill="#1b7f3a" />',
+    '',
+    '  <!-- 64 users -->',
+    '  <text x="16" y="242">64 并发</text>',
+    '  <rect x="130" y="220" width="489" height="12" fill="#1b7f3a" />',
+    '</svg>',
+    '*数据：官方自测。*',
+    '',
+    'After.',
+  ].join('\n');
+
+  const SINGLE_LINE_SVG_NOTE = [
+    '# Compact',
+    '',
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 200" width="100%"><rect x="0" y="0" width="640" height="200" fill="#fff"/><text x="20" y="40">Hi</text></svg>',
+    '*数据：单行图。*',
+  ].join('\n');
+
+  it('reassembles a multi-line SVG split by blank lines while preserving the trailing caption', () => {
+    const doc = docOf(SPLIT_SVG_NOTE);
+    const svgs = findSplitSvgs(doc);
+    expect(svgs).toHaveLength(1);
+    const [svg] = svgs;
+    expect(svg!.markup).toContain('<svg viewBox="0 0 760 290"');
+    expect(svg!.markup).toContain('1 并发');
+    expect(svg!.markup).toContain('64 并发');
+    expect(svg!.markup.endsWith('</svg>')).toBe(true);
+    expect(svg!.closerInlineRange).not.toBeNull();
+
+    const place = document.createElement('div');
+    document.body.append(place);
+    const registry = new Set<never>();
+    const state = EditorState.create({ doc, plugins: [htmlContainersPlugin()] });
+    const view = new EditorView(place, {
+      state,
+      nodeViews: htmlNodeViews(registry, () => ({ documentDir: null, remote: false, embeds: false })),
+    });
+
+    // Rendered as one complete SVG picture when the caret is outside the SVG.
+    const img = view.dom.querySelector<HTMLImageElement>('img.noto-html-svg');
+    expect(img).not.toBeNull();
+    const decoded = decodeURIComponent(img!.getAttribute('src') ?? '');
+    expect(decoded).toContain('1 并发');
+    expect(decoded).toContain('64 并发');
+    expect(view.dom.querySelectorAll('.noto-svg-part').length).toBeGreaterThan(0);
+    expect(view.dom.querySelectorAll('.noto-svg-inline-part').length).toBeGreaterThan(0);
+    // Trailing caption after `</svg>` stays visible as italic prose.
+    expect(view.dom.querySelector('em')?.textContent).toBe('数据：官方自测。');
+
+    // Moving the caret inside the SVG expands its source blocks for editing.
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, svg!.opener + 1)));
+    expect(view.dom.querySelectorAll('.noto-svg-part')).toHaveLength(0);
+    expect(view.dom.querySelectorAll('.noto-svg-inline-part')).toHaveLength(0);
+
+    // Moving the caret into the trailing caption keeps the SVG rendered above it.
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, svg!.closerEnd - 2)));
+    expect(view.dom.querySelectorAll('.noto-svg-part').length).toBeGreaterThan(0);
+
+    view.destroy();
+  });
+
+  it('renders a single-line <svg> inside a paragraph as a picture widget with its caption intact', () => {
+    const doc = docOf(SINGLE_LINE_SVG_NOTE);
+    const svgs = findInlineSvgs(doc);
+    expect(svgs).toHaveLength(1);
+    expect(svgs[0]!.markup).toContain('viewBox="0 0 640 200"');
+    expect(svgs[0]!.markup).toContain('<text x="20" y="40">Hi</text>');
+
+    const view = viewOf(SINGLE_LINE_SVG_NOTE);
+    const img = view.dom.querySelector<HTMLImageElement>('.noto-svg-inline-widget img.noto-html-svg');
+    expect(img).not.toBeNull();
+    expect(decodeURIComponent(img!.getAttribute('src') ?? '')).toContain('Hi');
+    expect(view.dom.querySelector('em')?.textContent).toBe('数据：单行图。');
+    view.destroy();
+  });
+
+  it('renders both split and inline SVGs cleanly in Quick Open preview', () => {
+    const splitFrag = renderNotePreview(SPLIT_SVG_NOTE, document);
+    const splitImg = splitFrag.querySelector<HTMLImageElement>('img.noto-html-svg');
+    expect(splitImg).not.toBeNull();
+    expect(decodeURIComponent(splitImg!.getAttribute('src') ?? '')).toContain('64 并发');
+    expect(splitFrag.querySelector('em')?.textContent).toBe('数据：官方自测。');
+
+    const inlineFrag = renderNotePreview(SINGLE_LINE_SVG_NOTE, document);
+    const inlineImg = inlineFrag.querySelector<HTMLImageElement>('img.noto-html-svg');
+    expect(inlineImg).not.toBeNull();
+    expect(decodeURIComponent(inlineImg!.getAttribute('src') ?? '')).toContain('Hi');
+    expect(inlineFrag.querySelector('em')?.textContent).toBe('数据：单行图。');
   });
 });

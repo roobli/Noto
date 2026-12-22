@@ -46,6 +46,14 @@ function tagOf(decorations: readonly Decoration[]): 'opener' | 'closer' | null {
   return null;
 }
 
+function svgWholeOf(decorations: readonly Decoration[]): string | null {
+  for (const decoration of decorations) {
+    const markup = (decoration.spec as { svgWhole?: string }).svgWhole;
+    if (typeof markup === 'string') return markup;
+  }
+  return null;
+}
+
 const TWISTY = '<svg viewBox="0 0 10 10" width="10" height="10" aria-hidden="true"><path d="M3.2 1.6 6.8 5 3.2 8.4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
 /**
@@ -93,6 +101,8 @@ export class HtmlBlockView implements NodeView, Refreshable {
   private fold: FoldSpec | null = null;
   /** The opening or closing tag of a container, kept out of sight until edited. */
   private tag: 'opener' | 'closer' | null = null;
+  /** Assembled complete `<svg>...</svg>` when blank lines split an inline SVG across blocks. */
+  private svgWhole: string | null = null;
 
   constructor(
     private node: ProseNode,
@@ -104,6 +114,7 @@ export class HtmlBlockView implements NodeView, Refreshable {
   ) {
     this.fold = foldOf(decorations);
     this.tag = tagOf(decorations);
+    this.svgWhole = svgWholeOf(decorations);
     this.dom = document.createElement('div');
     this.dom.className = 'noto-html-block';
     this.contentDOM = document.createElement('div');
@@ -162,9 +173,13 @@ export class HtmlBlockView implements NodeView, Refreshable {
     this.editing = decorations.some((decoration) => (decoration.spec as { htmlEditing?: boolean }).htmlEditing === true);
     const fold = foldOf(decorations);
     const tag = tagOf(decorations);
-    const changed = JSON.stringify(fold) !== JSON.stringify(this.fold) || tag !== this.tag;
+    const svgWhole = svgWholeOf(decorations);
+    const changed = JSON.stringify(fold) !== JSON.stringify(this.fold)
+      || tag !== this.tag
+      || svgWhole !== this.svgWhole;
     this.fold = fold;
     this.tag = tag;
+    this.svgWhole = svgWhole;
     if (changed) {
       this.render();
       return true;
@@ -173,7 +188,8 @@ export class HtmlBlockView implements NodeView, Refreshable {
     // and a page already loaded in it stays loaded: drawn again it would load
     // again. Drawn again only when the source changed, or when pages held
     // back during an edit can now load.
-    const same = this.drawn?.source === node.textContent;
+    const effectiveSource = this.svgWhole ?? node.textContent;
+    const same = this.drawn?.source === effectiveSource;
     if (same && !(this.drawn?.held === true && !this.editing)) return true;
     this.render();
     return true;
@@ -252,13 +268,15 @@ export class HtmlBlockView implements NodeView, Refreshable {
       this.dom.dataset.preview = 'image';
       return;
     }
-    this.drawn = { source, held: false };
+    const markupSource = this.svgWhole ?? source;
+    this.drawn = { source: markupSource, held: false };
     this.preview.remove();
     // Everything else a note draws with: a table with a merged cell, a
-    // `<details>` to fold open, a picture centred in a `<div align>`. What
+    // `<details>` to fold open, a picture centred in a `<div align>`, or an
+    // `<svg>` chart (including one CommonMark split across blank lines). What
     // survives the cleaning is what is drawn, and the source stays behind it.
-    if (!isHtmlComment(source) && worthDrawing(source)) {
-      const drawn = sanitizeHtml(source);
+    if (!isHtmlComment(markupSource) && worthDrawing(markupSource)) {
+      const drawn = sanitizeHtml(markupSource);
       // A picture inside the markup names a file the way the note does, and
       // the renderer is not allowed to read one: each address goes through
       // the same resolver a markdown image uses, and one that resolves to
@@ -278,7 +296,7 @@ export class HtmlBlockView implements NodeView, Refreshable {
       for (const embed of embeds) {
         if (!this.editing) drawEmbed(embed, this.context().embeds ?? false, () => this.render());
       }
-      this.drawn = { source, held: this.editing && embeds.length > 0 };
+      this.drawn = { source: markupSource, held: this.editing && embeds.length > 0 };
       // Only now, with every address final, does the copy join the page.
       this.markup.replaceChildren(document.adoptNode(drawn));
       if (!this.markup.isConnected) this.dom.append(this.markup);
